@@ -92,10 +92,10 @@ To check if a scene is supported, use
 
 .. code-block:: python
 
-    from drtvam.integrators.fast import fast_mode_issue
+    from drtvam.integrators.fast import fast_mode_issues
 
-    # None, or a string with the reason why it is not possible
-    fast_mode_issue(scene, sensor, integrator)
+    # List of everything which is not compatible
+    fast_mode_issues(scene, sensor, integrator)
 
 Radon integrator (``radon``)
 ----------------------------

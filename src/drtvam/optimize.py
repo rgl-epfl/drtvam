@@ -115,6 +115,14 @@ def optimize(config, patterns_fwd=None):
     output = config['output']
 
     # Rendering parameters
+    fast_mode = config.get('fast_mode', False)
+    if not isinstance(fast_mode, bool):
+        raise ValueError(f"Invalid value for 'fast_mode': {fast_mode!r}. It must be either true or false.")
+    if fast_mode:
+        for key in ('spp', 'spp_ref', 'spp_grad'):
+            if config.get(key, 1) != 1:
+                print(f"'fast_mode' uses '{key}' = 1 instead of {config[key]}.")
+            config[key] = 1
     spp = config.get('spp', 4)
     spp_ref = config.get('spp_ref', 16)
     spp_grad = config.get('spp_grad', spp)
@@ -123,11 +131,7 @@ def optimize(config, patterns_fwd=None):
     time = config.get('time', 1.) # Print duration in seconds
     progressive = config.get('progressive', False)
     transmission_only = config.get('transmission_only', True)
-    fast_mode = config.get('fast_mode', 'auto')
-    if fast_mode not in (True, False, 'auto'):
-        raise ValueError(f"Invalid value for 'fast_mode': '{fast_mode}'. It must be either true, false or 'auto'.")
-    # The fast mode shoots one ray from the center of each pixel
-    regular_sampling = config.get('regular_sampling', fast_mode is True)
+    regular_sampling = config.get('regular_sampling', fast_mode)
     sensor = None
     final_sensor = None
     for s in scene.sensors():
@@ -145,27 +149,25 @@ def optimize(config, patterns_fwd=None):
     surface_aware = sensor.film().surface_aware
     filter_radon = config.get('filter_radon', False) # Disable DMD pixels where the Radon transform is zero
 
-    def load_integrator(sensor, max_depth, rr_depth):
-        props = {
-            'max_depth': max_depth,
-            'rr_depth': rr_depth,
-            'print_time': time,
-            'transmission_only': transmission_only,
-            'regular_sampling': regular_sampling
-        }
-        integrator = mi.load_dict({'type': 'volumeintegrator'} | props)
-        if fast_mode is False:
-            return integrator
-        # Same result but much faster, if the scene is simple enough
-        issue = fast.fast_mode_issue(scene, sensor, integrator)
-        if issue is None:
-            return mi.load_dict({'type': 'fastvolumeintegrator'} | props)
-        if fast_mode is True:
-            raise ValueError(f"'fast_mode' is not possible because {issue}.")
-        print(f"Fast mode is not used because {issue}.")
-        return integrator
+    integrator, integrator_final = [mi.load_dict({
+        'type': 'fastvolumeintegrator' if fast_mode else 'volumeintegrator',
+        'max_depth': depth,
+        'rr_depth': rr,
+        'print_time': time,
+        'transmission_only': transmission_only,
+        'regular_sampling': regular_sampling
+    }) for depth, rr in [(3 if progressive else max_depth, rr_depth),
+                         (config.get('max_depth_ref', 16), config.get('rr_depth_ref', 8))]]
 
-    integrator = load_integrator(sensor, 3 if progressive else max_depth, rr_depth)
+    if fast_mode:
+        issues = fast.fast_mode_issues(scene, sensor, integrator)
+        if final_sensor is not sensor:
+            # Most of them would be the same
+            issues += [f"{issue} ('final_sensor')" for issue in fast.fast_mode_issues(scene, final_sensor, integrator_final)
+                       if issue not in issues]
+        if issues:
+            raise ValueError("'fast_mode' = true is not compatible with\n  - " + "\n  - ".join(issues) +
+                             "\nPlease change these options, or remove 'fast_mode'.")
 
     # Computing reference
     if surface_aware:
@@ -282,8 +284,6 @@ def optimize(config, patterns_fwd=None):
 
     loss_hist = np.zeros(n_steps)
     timing_hist = np.zeros((n_steps, 2))
-
-    integrator_final = load_integrator(final_sensor, config.get('max_depth_ref', 16), config.get('rr_depth_ref', 8))
 
     if patterns_fwd is not None:
         print("Using provided patterns for forward mode.")

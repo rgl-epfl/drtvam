@@ -318,50 +318,52 @@ def _is_extruded(shape):
     return bool(np.all((slope < 1e-5) | (slope > 1 - 1e-5)) and np.all((z < zmin + tol) | (z > zmax - tol)))
 
 
-def fast_mode_issue(scene: mi.Scene, sensor: mi.Sensor, integrator: VolumeIntegrator) -> Optional[str]:
+def fast_mode_issues(scene: mi.Scene, sensor: mi.Sensor, integrator: VolumeIntegrator) -> List[str]:
     """
-    Returns why `fastvolumeintegrator` cannot be used for the scene, or `None` if it can be used. `integrator` provides the
-    settings, it can also be a `volumeintegrator`.
+    Returns everything which is not compatible with `fastvolumeintegrator`. The list is empty if it can be used. `integrator`
+    provides the settings, it can also be a `volumeintegrator`.
     """
     # The modules are reloaded if the variant changes
     from ..projector import CollimatedProjector
     from ..motion import CircularMotion
     from ..sensor import DDAVolumetricSensor
 
+    issues = []
     if not integrator.regular_sampling:
-        return "'regular_sampling' is disabled"
+        issues.append("'regular_sampling' = false")
     if not integrator.transmission_only:
-        return "'transmission_only' is disabled"
+        issues.append("'transmission_only' = false")
     if integrator.sample_time:
-        return "'sample_time' is enabled"
+        issues.append("'sample_time' = true")
 
     if len(scene.emitters()) != 1:
-        return "the scene needs exactly one projector"
-    projector = scene.emitters()[0]
-    if type(projector) is not CollimatedProjector:
-        return "the projector is not collimated"
-    if type(projector.motion) is not CircularMotion:
-        return "the motion of the projector is not circular"
+        issues.append(f"{len(scene.emitters())} projectors, there has to be exactly one")
+    for projector in scene.emitters():
+        if type(projector) is not CollimatedProjector:
+            issues.append(f"a projector of the type {type(projector).__name__}, it has to be 'collimated'")
+        elif type(projector.motion) is not CircularMotion:
+            issues.append("a motion of the projector which is not 'circular'")
 
-    if type(sensor) is not DDAVolumetricSensor:
-        return "the type of the sensor is not 'dda'"
+    is_dda = type(sensor) is DDAVolumetricSensor
+    if not is_dda:
+        issues.append(f"a sensor of the type {type(sensor).__name__}, it has to be 'dda'")
     if sensor.film().surface_aware:
-        return "the film is surface aware"
+        issues.append("a surface-aware sensor")
 
     medium, target_shape = integrator.parse_scene(scene)
     if not medium.is_homogeneous():
-        return "the medium is not homogeneous"
-    sigma_s, _, sigma_t = medium.get_scattering_coefficients(mi.MediumInteraction3f())
-    if dr.any(dr.any(sigma_s != 0)):
-        return "the medium is scattering"
+        issues.append("an inhomogeneous medium")
+    elif dr.any(medium.get_scattering_coefficients(mi.MediumInteraction3f())[0] != 0, axis=None):
+        issues.append("a scattering medium, the 'albedo' has to be 0")
 
-    grid = _Grid(sensor)
+    grid = _Grid(sensor) if is_dda else None
+    lower = []
     for shape in scene.shapes():
-        flags = shape.bsdf().flags()
-        if mi.has_flag(flags, mi.BSDFFlags.Smooth):
-            return f"the material of '{shape.id()}' is neither clear nor index matched"
         if target_shape is not None and dr.all(mi.ShapePtr(shape) == target_shape):
             # It has no influence on the light
+            continue
+        if mi.has_flag(shape.bsdf().flags(), mi.BSDFFlags.Smooth):
+            issues.append(f"the material of '{shape.id()}', it has to be clear or index matched")
             continue
 
         if shape.shape_type() == mi.ShapeType.Cylinder.value:
@@ -371,17 +373,19 @@ def fast_mode_issue(scene: mi.Scene, sensor: mi.Sensor, integrator: VolumeIntegr
         else:
             extruded = shape.is_mesh() and _is_extruded(shape)
         if not extruded:
-            return f"the cross section of '{shape.id()}' changes along z"
-        if _to_list(shape.bbox().min)[2] > grid.zmin or _to_list(shape.bbox().max)[2] < grid.zmax:
-            return f"the sensor is higher than '{shape.id()}'"
+            issues.append(f"the shape of '{shape.id()}', its cross section has to be the same for all z")
+        elif is_dda and (_to_list(shape.bbox().min)[2] > grid.zmin or _to_list(shape.bbox().max)[2] < grid.zmax):
+            lower.append(f"'{shape.id()}'")
+    if lower:
+        issues.append(f"a sensor which is higher than {', '.join(lower)}")
 
-    return None
+    return issues
 
 
 class FastVolumeIntegrator(VolumeIntegrator):
     """
     Same result as `VolumeIntegrator`, but more than ten times faster. Only for collimated projectors, vials with the same
-    cross section for all z and no scattering, see `fast_mode_issue`. One ray per pixel is used, so `spp` is ignored.
+    cross section for all z and no scattering, see `fast_mode_issues`. One ray per pixel is used, so `spp` is ignored.
     """
     def __init__(self, props):
         super().__init__(props)
@@ -428,9 +432,10 @@ class FastVolumeIntegrator(VolumeIntegrator):
             sensor = scene.sensors()[sensor]
         # Only checked once, because the type of the scene does usually not change
         if self._checked is None or self._checked[0] is not scene or self._checked[1] is not sensor:
-            issue = fast_mode_issue(scene, sensor, self)
-            if issue is not None:
-                raise ValueError(f"[{self.__class__.__name__}] Not possible because {issue}. Please use 'volumeintegrator'.")
+            issues = fast_mode_issues(scene, sensor, self)
+            if issues:
+                raise ValueError(f"[{self.__class__.__name__}] Not compatible with {'; '.join(issues)}. "
+                                 "Please use 'volumeintegrator'.")
             self._checked = (scene, sensor)
         sensor.film().clear()
         return sensor, scene.emitters()[0]

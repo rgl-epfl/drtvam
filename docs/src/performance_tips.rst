@@ -26,7 +26,9 @@ For a factor of 4 increase in resolution, the computation time increases by a fa
 
 In practice, however, several optimizations can be used to significantly reduce the computation time.
 
-We would definitely recommend to try our ``filter_radon``, ``transmission_only``, and reducing ``spp`` first, as they usually provide the largest speedup with minimal impact on quality.
+If you use a collimated projector and a resin without scattering, set ``"fast_mode": true`` first. It is around 10x faster than the general implementation, see :ref:`fast_mode`.
+
+For all other setups, we would definitely recommend to try our ``filter_radon``, ``transmission_only``, and reducing ``spp`` first, as they usually provide the largest speedup with minimal impact on quality.
 It is a good idea to try each of these optimizations one by one, and check the impact on both performance and quality on the patterns
 
 Also, we definitely recommend to use a CUDA enabled NVIDIA GPU to run Dr.TVAM, as the performance on CPU is significantly lower. It can be up to 10x-100x faster on an GPU depending on the parameters.
@@ -348,29 +350,114 @@ With this we could reduce the rendering time to about 0m08s
 
 Fast mode
 ---------
-For the most common setup, there is an implementation which is around 10x faster. The previous example uses it already,
-because by default it is selected automatically if it provides the same result. Without it (``"fast_mode": false``), the
-optimization would take 6.8s instead of 0.8s on the same GPU, not including the export of the results. So before you reduce the
-quality any further, check whether your setup fulfills all of the following conditions:
+For the most common setup, there is a specialized implementation which is around 10x faster. It has to be enabled explicitly:
 
-- ``regular_sampling`` and ``transmission_only`` are enabled. ``"fast_mode": true`` does that for you.
-- The projector is ``collimated`` with a ``circular`` motion.
-- The cross section of the vial is the same for all z. That is the case for ``index_matched``, ``cylindrical``,
-  ``double_cylindrical`` and ``square``. ``custom`` vials and occlusions are supported if they are extruded along z and transparent.
-- The resin does not scatter, i.e. the ``albedo`` is 0.
-- The sensor is of type ``dda``, not surface aware, and not higher than the vial.
+.. code-block:: json
 
-Otherwise, Dr.TVAM prints which condition is not fulfilled, and uses the general implementation:
+    "fast_mode": true
+
+This sets ``spp``, ``spp_ref`` and ``spp_grad`` to 1, and enables ``regular_sampling`` and ``transmission_only``. So you do not need to specify any of them.
+We recommend to combine it with ``filter_radon``. For the example above, the optimization takes around 1s instead of 7s, and the full command including the export of all results takes 6s instead of 11s.
+
+.. raw:: html
+
+   <details>
+   <summary><a>Simple example</a></summary>
+
+.. code-block:: json
+
+    {
+        "vial": {
+            "type": "cylindrical",
+            "r_int": 7.5,
+            "r_ext": 8.0,
+            "ior": 1.54,
+            "medium": {
+                "ior": 1.49,
+                "phase": {"type": "rayleigh"},
+                "extinction": 0.1,
+                "albedo": 0.0
+            }
+        },
+        "projector": {
+            "type": "collimated",
+            "n_patterns": 300,
+            "resx": 200,
+            "resy": 200,
+            "pixel_size": 20e-3,
+            "motion": "circular",
+            "distance": 20
+        },
+        "sensor": {
+            "type": "dda",
+            "scalex": 3,
+            "scaley": 3,
+            "scalez": 3,
+            "film": {
+                "type": "vfilm",
+                "resx": 150,
+                "resy": 150,
+                "resz": 150
+            }
+        },
+        "target": {
+            "filename": "benchy.ply",
+            "size": 3.0
+        },
+        "loss": {
+            "type": "threshold",
+            "tl": 0.7,
+            "tu": 0.9
+        },
+        "fast_mode": true,
+        "filter_radon": true,
+        "n_steps": 40
+    }
+
+
+.. raw:: html
+
+   </details>
+
+
+.. image:: resources/performance/histogram_fast_mode.png
+  :width: 400
+
+
+.. image:: resources/performance/fast_mode.png
+  :width: 200
+
+
+The fast mode only works if
+
+- the projector is ``collimated``, and its motion is ``circular``.
+- the resin does not scatter, i.e. the ``albedo`` is 0.
+- reflections can be ignored, i.e. ``transmission_only`` is not set to ``false``.
+- the cross section of the vial is the same for all z. That is the case for ``index_matched``, ``cylindrical``, ``double_cylindrical``
+  and ``square``. ``custom`` vials and occlusions are supported if they are extruded along z and transparent.
+- the sensor is of type ``dda``, not surface-aware, and not higher than the vial.
+
+Otherwise, Dr.TVAM stops with an error which lists everything that is not compatible, for example:
 
 .. code-block:: text
 
-    Fast mode is not used because 'regular_sampling' is disabled.
+    ValueError: 'fast_mode' = true is not compatible with
+      - 'transmission_only' = false
+      - a projector of the type LensProjector, it has to be 'collimated'
+      - a scattering medium, the 'albedo' has to be 0
+    Please change these options, or remove 'fast_mode'.
+
+All other options can be used as usual, for example ``filter_radon``, ``filter_corner``, every ``loss`` and ``optimizer``, ``max_pattern_value``,
+``psf_analysis``, and the forward mode.
 
 How does it work? In this case, a ray never leaves its slice of the volume, and all the rows of a pattern follow the same path. So
 only one row per pattern has to be traced through the vial. If the vial is round, all patterns have the same paths, only rotated.
 Then, a small table is sufficient to find the rays which cross a voxel. For other vials (e.g. ``square``), these rays are stored in a
 sparse matrix which is shared by all slices. The matrix needs up to 2 GB of GPU memory. If it is larger, it is split and calculated
 again for each iteration, which is slower.
+
+If you run out of memory, reduce the history of the optimizer, for example with ``"optimizer": {"type": "linear_lbfgs", "m": 2}``.
+Each step of the history (5 by default) stores two additional copies of all patterns.
 
 Reducing sensor resolution
 --------------------------

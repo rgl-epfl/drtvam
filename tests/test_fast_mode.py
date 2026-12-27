@@ -211,33 +211,33 @@ def test_forward_ad(variant):
 
 @pytest.mark.parametrize("change, issue", [
     ({}, None),
-    ({'integrator': {'regular_sampling': False}}, "regular_sampling"),
-    ({'integrator': {'transmission_only': False}}, "transmission_only"),
-    ({'integrator': {'sample_time': True}}, "sample_time"),
-    ({'projector': {'type': 'lens', 'aperture_radius': 1., 'focus_distance': 20.}}, "not collimated"),
-    ({'sensor': {'type': 'ratio', 'majorant': 1.}}, "'dda'"),
-    ({'film': {'surface_aware': True}}, "surface aware"),
-    ({'sensor': {'to_world': mi.ScalarTransform4f().scale(41.)}}, "higher"),
+    ({'integrator': {'regular_sampling': False}}, "'regular_sampling' = false"),
+    ({'integrator': {'transmission_only': False}}, "'transmission_only' = false"),
+    ({'integrator': {'sample_time': True}}, "'sample_time' = true"),
+    ({'projector': {'type': 'lens', 'aperture_radius': 1., 'focus_distance': 20.}}, "has to be 'collimated'"),
+    ({'sensor': {'type': 'ratio', 'majorant': 1.}}, "has to be 'dda'"),
+    ({'film': {'surface_aware': True}}, "surface-aware"),
+    ({'sensor': {'to_world': mi.ScalarTransform4f().scale(41.)}}, "higher than"),
     ({'vial': {'medium': MEDIUM | {'albedo': 0.5, 'phase': {'type': 'rayleigh'}}}}, "scattering"),
-    ({'vial': {'occlusions': [{'filename': 'tests/files/occlusion.ply'}]}}, "neither clear nor index matched"),
+    ({'vial': {'occlusions': [{'filename': 'tests/files/occlusion.ply'}]}}, "clear or index matched"),
     # A tilted plate, see below
-    ({'vial': {'occlusions': [{'filename': None, 'bsdf': {'type': 'null'}}]}}, "changes along z"),
+    ({'vial': {'occlusions': [{'filename': None, 'bsdf': {'type': 'null'}}]}}, "same for all z"),
 ])
 @pytest.mark.parametrize("variant", ['llvm_ad_mono'])
 def test_issues(variant, change, issue, tmp_path):
     mi.set_variant(variant)
     vial = VIALS['cylindrical'] | change.get('vial', {})
-    if issue == "changes along z":
+    if issue == "same for all z":
         mi.load_dict({'type': 'cube', 'to_world': mi.ScalarTransform4f().rotate([1, 0, 0], 20)}).write_ply(
             str(tmp_path / 'tilted.ply'))
         vial['occlusions'][0]['filename'] = str(tmp_path / 'tilted.ply')
     scene = build_scene(vial, change.get('projector', {}), change.get('sensor', {}), change.get('film', {}))
     integrator = load_integrators(**change.get('integrator', {}))[1]
-    result = fast.fast_mode_issue(scene, scene.sensors()[0], integrator)
+    issues = fast.fast_mode_issues(scene, scene.sensors()[0], integrator)
     if issue is None:
-        assert result is None
+        assert issues == []
     else:
-        assert issue in result
+        assert len(issues) == 1 and issue in issues[0]
         with pytest.raises(Exception):
             mi.render(scene, integrator=load_integrators(**change.get('integrator', {}))[0])
 
@@ -254,42 +254,82 @@ def test_only_gradients_of_patterns(variant):
         dr.backward(dr.sum(dose, axis=None))
 
 
+def run_optimization(output, patterns_fwd=None, **changes):
+    (output / 'patterns').mkdir(parents=True)
+    config = {
+        'vial': VIALS['cylindrical'],
+        'projector': {'type': 'collimated', 'n_patterns': 40, 'resx': 60, 'resy': 50, 'pixel_size': 0.05,
+                      'motion': 'circular', 'distance': 20},
+        'sensor': {'type': 'dda', 'scalex': 2, 'scaley': 2, 'scalez': 1.2,
+                   'film': {'type': 'vfilm', 'resx': 40, 'resy': 40, 'resz': 24}},
+        'target': {'filename': 'tests/files/box_hole.ply', 'size': 1.6},
+        'loss': {'type': 'threshold', 'tl': 0.8, 'tu': 0.95},
+        'n_steps': 7, 'output': str(output)
+    } | changes
+    optimize(json.loads(json.dumps(config)), patterns_fwd=patterns_fwd)
+    return np.load(output / 'loss.npy'), np.load(output / 'final.npy')
+
+
+# What the fast mode enforces
+SAME_AS_FAST = {'spp': 1, 'spp_ref': 1, 'spp_grad': 1, 'regular_sampling': True, 'transmission_only': True}
+
+
 @pytest.mark.parametrize("variant", VARIANTS)
-@pytest.mark.parametrize("options", [{}, {'filter_radon': True, 'progressive': True}])
-def test_optimize(variant, options, tmp_path, capsys):
+@pytest.mark.parametrize("options", [
+    {},
+    {'filter_radon': True, 'progressive': True},
+    {'filter_corner': {'dist': 1., 'radius': 0.1}},
+    {'optimizer': {'type': 'lbfgs'}, 'filter_radon': True},
+    {'optimizer': {'type': 'adam', 'lr': 0.1}, 'loss': {'type': 'l2'},
+     'projector': {'type': 'collimated', 'n_patterns': 40, 'resx': 60, 'resy': 50, 'pixel_size': 0.05,
+                   'motion': 'circular', 'distance': 20, 'max_pattern_value': 0.5}},
+    {'final_sensor': {'type': 'dda', 'scalex': 2.1, 'scaley': 2.2, 'scalez': 1.3,
+                      'film': {'type': 'vfilm', 'resx': 40, 'resy': 40, 'resz': 24}}},
+    {'physical_model': {'type': 'inhibitor'}, 'loss': {'type': 'threshold_inhibitor', 'tl': 0.8, 'tu': 0.95}},
+    {'psf_analysis': [{'x': 20, 'y': 25, 'index_pattern': 3, 'intensity': 2.}]},
+])
+def test_optimize(variant, options, tmp_path):
     mi.set_variant(variant)
-
-    def run(name, **changes):
-        output = tmp_path / name
-        (output / 'patterns').mkdir(parents=True)
-        config = {
-            'vial': VIALS['cylindrical'],
-            'projector': {'type': 'collimated', 'n_patterns': 40, 'resx': 60, 'resy': 50, 'pixel_size': 0.05,
-                          'motion': 'circular', 'distance': 20},
-            'sensor': {'type': 'dda', 'scalex': 2, 'scaley': 2, 'scalez': 1.2,
-                       'film': {'type': 'vfilm', 'resx': 40, 'resy': 40, 'resz': 24}},
-            'target': {'filename': 'tests/files/box_hole.ply', 'size': 1.6},
-            'loss': {'type': 'threshold', 'tl': 0.8, 'tu': 0.95},
-            'n_steps': 7, 'output': str(output)
-        } | options | changes
-        optimize(json.loads(json.dumps(config)))
-        return np.load(output / 'loss.npy'), np.load(output / 'final.npy')
-
-    loss_ref, dose_ref = run('reference', fast_mode=False, regular_sampling=True, spp=1, spp_ref=1)
-    # It is used automatically
-    capsys.readouterr()
-    loss, dose = run('auto', regular_sampling=True, spp=1, spp_ref=1)
-    assert "Fast mode is not used" not in capsys.readouterr().out
+    loss_ref, dose_ref = run_optimization(tmp_path / 'reference', **SAME_AS_FAST, **options)
+    loss, dose = run_optimization(tmp_path / 'fast', fast_mode=True, **options)
+    assert np.linalg.norm(dose_ref) > 0
     assert np.allclose(loss, loss_ref, rtol=0.01)
-    assert np.allclose(dose, dose_ref, atol=0.01)
-    # `fast_mode` implies `regular_sampling`
-    loss_fast, _ = run('fast', fast_mode=True)
-    assert np.allclose(loss, loss_fast, rtol=0.01)
-    # but it is not the default
-    run('general', spp=1, spp_ref=1, n_steps=1)
-    assert "Fast mode is not used because 'regular_sampling' is disabled" in capsys.readouterr().out
+    assert np.linalg.norm(dose - dose_ref) < 0.01 * np.linalg.norm(dose_ref)
 
-    with pytest.raises(ValueError, match="'regular_sampling' is disabled"):
-        run('error', fast_mode=True, regular_sampling=False)
-    with pytest.raises(ValueError, match="fast_mode"):
-        run('invalid', fast_mode='maybe')
+
+@pytest.mark.parametrize("variant", VARIANTS)
+def test_forward_mode(variant, tmp_path):
+    mi.set_variant(variant)
+    patterns = random_array((40, 50, 60))
+    dose_ref, dose = [run_optimization(tmp_path / name, patterns_fwd=patterns, **options)[1]
+                      for name, options in [('reference', SAME_AS_FAST), ('fast', {'fast_mode': True})]]
+    assert np.linalg.norm(dose - dose_ref) < 1e-3 * np.linalg.norm(dose_ref)
+
+
+def test_config(tmp_path, capsys, monkeypatch):
+    mi.set_variant('llvm_ad_mono')
+    used = []
+    render = fast.FastVolumeIntegrator.render
+    monkeypatch.setattr(fast.FastVolumeIntegrator, 'render',
+                        lambda self, *args, **kwargs: used.append(kwargs.get('spp')) or render(self, *args, **kwargs))
+
+    # It has to be enabled explicitly
+    run_optimization(tmp_path / 'default', **SAME_AS_FAST, n_steps=1)
+    run_optimization(tmp_path / 'false', **SAME_AS_FAST, n_steps=1, fast_mode=False)
+    assert not used
+    capsys.readouterr()
+    run_optimization(tmp_path / 'true', n_steps=1, fast_mode=True, spp=8)
+    assert len(used) > 0
+    assert "'fast_mode' uses 'spp' = 1 instead of 8" in capsys.readouterr().out
+
+    # All problems are listed at once
+    medium = MEDIUM | {'albedo': 0.5, 'phase': {'type': 'rayleigh'}}
+    with pytest.raises(ValueError) as error:
+        run_optimization(tmp_path / 'error', fast_mode=True, regular_sampling=False, transmission_only=False,
+                         vial=VIALS['cylindrical'] | {'medium': medium})
+    for issue in ("'fast_mode' = true is not compatible with", "'regular_sampling' = false", "'transmission_only' = false",
+                  "scattering"):
+        assert issue in str(error.value)
+    for value in ('auto', 1, None):
+        with pytest.raises(ValueError, match="either true or false"):
+            run_optimization(tmp_path / f'invalid_{value}', fast_mode=value)

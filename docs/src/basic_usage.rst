@@ -180,12 +180,12 @@ Other entries are optional:
          random positions within the pixels. Defaults to False.
 
     *  - ``fast_mode``
-       - ``bool`` or ``"auto"``
-       - A much faster implementation for the most common setup, see
-         :ref:`fast_mode`. ``"auto"`` uses it whenever it provides the same
-         result. If ``true``, ``regular_sampling`` is enabled as well, and there
-         is an error if the setup is not supported. ``false`` disables it.
-         Defaults to ``"auto"``.
+       - ``bool``
+       - If enabled, a much faster implementation for collimated projectors and
+         vials without scattering is used. It sets ``spp``, ``spp_ref`` and
+         ``spp_grad`` to 1, and enables ``regular_sampling`` and
+         ``transmission_only``. There is an error if the setup is not
+         compatible, see :ref:`fast_mode`. Defaults to False.
 
     *  - ``output``
        - ``str``

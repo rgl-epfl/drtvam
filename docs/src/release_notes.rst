@@ -9,7 +9,7 @@ Dr. TVAM 0.11.0
 ---------------
 *Unreleased*
 
-- Add a fast mode which is around 10x faster for collimated projectors and vials without scattering. It is used automatically if ``regular_sampling`` and ``transmission_only`` are enabled, see :ref:`fast_mode`. The new option ``fast_mode`` can be used to enforce or to disable it.
+- Add a fast mode which is around 10x faster for collimated projectors and vials without scattering. It has to be enabled with the new option ``"fast_mode": true``, see :ref:`fast_mode`.
 - Fix rays which got stuck in one row of voxels, if they enter the volume exactly on a grid line.
 - ``true`` and ``false`` can be used for overrides in the command line, for example ``-Dfast_mode=true``. Before, ``false`` was interpreted as a non-empty string and hence as true.
 
