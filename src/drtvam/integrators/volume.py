@@ -52,6 +52,8 @@ class VolumeIntegrator(TVAMIntegrator):
                 δL=None,
                 active=mi.Bool(True)
             ) * inv_vol
+            # Since Mitsuba 3.10, `mi.render` returns the content of the film
+            sensor.film().data = L
 
         return L
 
@@ -227,7 +229,7 @@ class VolumeIntegrator(TVAMIntegrator):
 
             active_surface = active & si.is_valid() & ~active_medium
             # Next bounce
-            bsdf = si.bsdf(ray)
+            bsdf = si.bsdf()
             # Light tracing (rays start at the projector), so we use importance transport
             ctx = mi.BSDFContext(mi.TransportMode.Importance)
             s1 = sampler.next_1d(active_surface)

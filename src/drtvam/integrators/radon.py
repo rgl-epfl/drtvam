@@ -79,7 +79,7 @@ class RadonIntegrator(TVAMIntegrator):
 
             inside_target = (~inside_target & hit_target) | (inside_target & ~hit_target) # /!\ This may cause some rays to leak out
 
-            bsdf = si.bsdf(ray)
+            bsdf = si.bsdf()
             ctx = mi.BSDFContext()
             s1 = sampler.next_1d(active)
             s2 = sampler.next_2d(active)

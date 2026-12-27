@@ -5,6 +5,13 @@ Being an experimental research framework, Dr.TVAM does not strictly follow the
 `Semantic Versioning <https://semver.org/>`_ convention. That said, we will
 strive to document breaking API changes in the release notes below.
 
+Dr. TVAM 0.11.0
+---------------
+*Unreleased*
+
+- Support Mitsuba 3.10. Before, the optimization failed because ``vertex_positions`` of a mesh has been renamed to ``positions``.
+- Since Mitsuba 3.10, ``mi.render`` returns the content of the film. Hence, call ``integrator.render(scene, spp=...)`` directly for the ``radon`` and the ``corner`` integrator, because their result is not a volume.
+
 Dr. TVAM 0.10.0
 ---------------
 *November 13, 2026*

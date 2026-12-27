@@ -158,6 +158,11 @@ def save_histogram(vol, target, filename, efficiency, iou, thresholds, best_thre
     plt.close(fig)
 
 
+def mesh_positions_key(params, prefix=''):
+    """The key of the vertex positions of a mesh. It has been renamed in Mitsuba 3.10."""
+    key = prefix + 'positions'
+    return key if key in params else prefix + 'vertex_positions'
+
 def discretize(scene, sensor=0):
     """
     Given a scene containing a target shape, this function converts
@@ -243,7 +248,7 @@ def get_mesh_transform(filename, print_size, size=None):
             rot_mat = mi.ScalarTransform4f(1.)
 
         # Find the enclosing circle of the object in the XY plane
-        v = params['vertex_positions'].numpy().reshape((-1, 3))
+        v = params[mesh_positions_key(params)].numpy().reshape((-1, 3))
         mask = (axis_max.numpy() != np.ones(3))
         v_2d = v[:, mask]
         import miniball
