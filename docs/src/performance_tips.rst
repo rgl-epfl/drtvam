@@ -367,9 +367,10 @@ Otherwise, Dr.TVAM prints which condition is not fulfilled, and uses the general
     Fast mode is not used because 'regular_sampling' is disabled.
 
 How does it work? In this case, a ray never leaves its slice of the volume, and all the rows of a pattern follow the same path. So
-only one row per pattern has to be traced through the vial. Which rays cross a voxel is the same for all slices as well, and therefore
-it can be stored in a sparse matrix. The matrix needs up to 2 GB of GPU memory. If it is larger, it is split and calculated again for
-each iteration, which is slower.
+only one row per pattern has to be traced through the vial. If the vial is round, all patterns have the same paths, only rotated.
+Then, a small table is sufficient to find the rays which cross a voxel. For other vials (e.g. ``square``), these rays are stored in a
+sparse matrix which is shared by all slices. The matrix needs up to 2 GB of GPU memory. If it is larger, it is split and calculated
+again for each iteration, which is slower.
 
 Reducing sensor resolution
 --------------------------

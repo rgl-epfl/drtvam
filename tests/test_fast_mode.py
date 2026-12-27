@@ -67,6 +67,8 @@ def dose_and_gradient(scene, integrator, data, weights):
 
 
 def assert_same(scene, tol=2e-4, integrators=None):
+    # Mitsuba moves a ray by up to ~1e-4 mm after each surface, depending on the angle. In round vials, the fast integrator uses
+    # the mean of all angles instead. This difference is ten times smaller than the error compared to the exact paths.
     fast_integrator, integrator = integrators or load_integrators()
     data = random_array(scene.emitters()[0].active_size())
     weights = random_array((*reversed(scene.sensors()[0].resolution()), 1), seed=1)
@@ -108,7 +110,11 @@ def test_ray_on_grid_line(variant):
     # One of the rays starts almost exactly on a grid line. It was stuck in a row of voxels in the DDA of the sensor.
     projector = {'n_patterns': 400, 'resx': 800, 'resy': 1, 'pixel_size': 0.01}
     sensor = {'to_world': mi.ScalarTransform4f().scale(4.)}
-    assert_same(build_scene(VIALS['index_matched'], projector, sensor, {'resx': 400, 'resy': 400, 'resz': 1}), tol=1e-4)
+    scene = build_scene(VIALS['index_matched'], projector, sensor, {'resx': 400, 'resy': 400, 'resz': 1})
+    data, weights = np.ones(400 * 800, dtype=np.float32), random_array((1, 400, 400, 1))
+    gradient, gradient_ref = [dose_and_gradient(scene, integrator, data, weights)[1] for integrator in load_integrators()]
+    # The error of a stuck ray is around 0.04
+    assert np.abs(gradient - gradient_ref).max() < 0.01 * gradient_ref.mean()
 
 
 @pytest.mark.parametrize("variant", VARIANTS)
@@ -121,7 +127,8 @@ def test_active_pixels(variant):
                  'motion': 'circular', 'distance': 20.}
     scene = build_scene(VIALS['cylindrical'], projector)
     assert scene.emitters()[0].active_size() < 0.2 * patterns.size
-    assert_same(scene)
+    # There are only a few rays per voxel
+    assert_same(scene, tol=1e-3)
 
 
 @pytest.mark.parametrize("variant", VARIANTS)
@@ -135,22 +142,49 @@ def test_no_light(variant):
 
 
 @pytest.mark.parametrize("variant", VARIANTS)
-def test_memory_limits(variant, monkeypatch):
+@pytest.mark.parametrize("vial", VIALS)
+def test_table_or_matrix(variant, vial):
     mi.set_variant(variant)
-    monkeypatch.setattr(fast, 'MAX_MATRIX_SIZE', 0)
-    monkeypatch.setattr(fast, 'MAX_BLOCK_SIZE', 100_000)
-    assert_same(build_scene(VIALS['cylindrical']))
-    monkeypatch.setattr(fast, 'MAX_MATRIX_SIZE', 2**30)
-    assert_same(build_scene(VIALS['cylindrical']))
+    integrator = load_integrators()[0]
+    mi.render(build_scene(VIALS[vial]), integrator=integrator)
+    # The matrix is only required if the vial is not round
+    assert (integrator._table is None) == (integrator._matrix is not None) == (vial == 'square')
+    integrator.clear_cache()
+    assert integrator._table is None and integrator._matrix is None
 
 
 @pytest.mark.parametrize("variant", VARIANTS)
-def test_changed_scene(variant):
+def test_crossing_rays(variant):
     mi.set_variant(variant)
-    scene = build_scene(VIALS['cylindrical'])
+    # The vial is a strong lens, so there are caustics
+    vial = {'type': 'cylindrical', 'r_int': 1.8, 'r_ext': 2., 'ior': 1.9, 'medium': MEDIUM | {'ior': 1.9}}
+    scene = build_scene(vial, {'resx': 150, 'pixel_size': 0.027})
+    integrators = load_integrators()
+    assert_same(scene, integrators=integrators)
+    table = integrators[0]._table
+    # There are copies of some paths
+    assert dr.width(table.geometry) > 4 * 150
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+@pytest.mark.parametrize("vial", ['cylindrical', 'square'])
+def test_memory_limits(variant, vial, monkeypatch):
+    mi.set_variant(variant)
+    monkeypatch.setattr(fast, 'MAX_MATRIX_SIZE', 0)
+    monkeypatch.setattr(fast, 'MAX_BLOCK_SIZE', 100_000)
+    assert_same(build_scene(VIALS[vial]))
+    monkeypatch.setattr(fast, 'MAX_MATRIX_SIZE', 2**30)
+    assert_same(build_scene(VIALS[vial]))
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+@pytest.mark.parametrize("vial", ['cylindrical', 'square'])
+def test_changed_scene(variant, vial):
+    mi.set_variant(variant)
+    scene = build_scene(VIALS[vial])
     params = mi.traverse(scene)
     integrators = load_integrators()
-    # The matrix is stored, but it should not be used anymore if something changes
+    # The table or the matrix is stored, but it should not be used anymore if something changes
     for key, value in [(None, None), ('printing_medium.sigma_t.value.value', 0.1), ('vial_interior.bsdf.eta', 0.9)]:
         if key is not None:
             params[key] = value

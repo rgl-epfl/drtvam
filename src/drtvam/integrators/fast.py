@@ -19,13 +19,18 @@ from .volume import VolumeIntegrator
 #
 #   - Backward (one value per pixel): follow each ray through the voxel grid and sum up what it reads. No atomics required.
 #   - Primal (one value per voxel): following the rays would require atomic additions, which are the bottleneck of the
-#     general integrator. Instead, each voxel sums up the rays which cross it. Those rays and their weights are stored in a
-#     sparse matrix. It is small, because it is the same for all the slices.
+#     general integrator. Instead, each voxel sums up the rays which cross it. There are two ways to find those rays:
+#       - `_RayTable`: If the vial is round, all patterns have the same paths, they are only rotated. So, a small 2D table
+#         stores which rays are close to each position, and the weights are calculated on the fly.
+#       - Otherwise (e.g. square vials), the rays and their weights are stored in a sparse matrix, which is the same for all
+#         the slices.
 #
-# Both use identical weights, so they are the exact transpose of each other.
+# Primal and backward use the same paths and weights, so they are the transpose of each other.
 
 # Number of slices which are processed together. A power of two, such that Dr.Jit can use packet memory operations
 PACKET = 8
+# The same for `_RayTable`, where the weights are more expensive
+PACKET_TABLE = 16
 # The voxels are sorted in tiles of 8 x 4 voxels, and a tile is processed by one warp of the GPU.
 # The k-th matrix entries of all voxels of a tile are contiguous in memory.
 TILE = 32
@@ -73,8 +78,19 @@ class _PathRecorder:
         return mi.Float(0.), mi.Spectrum(0.), mi.Spectrum(0.)
 
 
+    def arrays(self):
+        return [self.count, *self.origin, *self.direction, self.length, self.attenuation]
+
+
 def _to_list(vector):
     return [float(x) for x in np.array(vector).ravel()]
+
+
+def _is_same(a, b):
+    """Whether two lists of arrays are bitwise equal"""
+    if any(type(x) != type(y) or dr.width(x) != dr.width(y) for x, y in zip(a, b)):
+        return False
+    return all(dr.all(x == y)[0] for x, y in zip(a, b))
 
 
 class _Grid:
@@ -92,6 +108,14 @@ class _Grid:
 
     def index(self, x, y):
         return (((y >> 2) * self.tiles_x + (x >> 3)) << 5) + ((y & 3) << 3) + (x & 7)
+
+    def center(self, index):
+        """Center of the voxel with the index `index`"""
+        tile = index >> 5
+        tile_y = tile // self.tiles_x
+        x = ((tile - tile_y * self.tiles_x) << 3) + (index & 7)
+        y = (tile_y << 2) + ((index >> 3) & 3)
+        return self.min + self.voxel_size * (mi.Point2f(mi.Float(x), mi.Float(y)) + 0.5)
 
     def key(self):
         return (*self.res, *self.min, *self.voxel_size)
@@ -112,14 +136,173 @@ class _Paths:
     def arrays(self):
         return [*self.origin, *self.direction, self.length, self.attenuation, self.row, self.pattern]
 
-    def is_same(self, other):
-        a, b = self.arrays(), other.arrays()
-        if self.size != other.size or self.n_rows != other.n_rows or any(type(x) != type(y) for x, y in zip(a, b)):
-            return False
-        equal = mi.Bool(True)
-        for x, y in zip(a, b):
-            equal &= (x == y)
-        return dr.all(equal)[0]
+
+class _RayTable:
+    """
+    Seen from the projector, all patterns have the same paths if the vial is round. In this coordinate system `(u, v)`, the
+    light moves (approximately) along `u`. For each cell of a grid in this system, the table stores which paths are close to it.
+
+    Use `create`, which returns `None` if the vial is not round.
+    """
+    # Size of a cell in voxels
+    CELL = 0.5
+    # An entry of the table is `first << COUNT_BITS | count`
+    COUNT_BITS = 10
+
+    @staticmethod
+    def create(recorder, directions, grid):
+        """`directions` contains the direction of the light of each pattern, before it reaches the vial"""
+        n, n_segments = directions.shape[1], recorder.max_segments
+        w = recorder.n_rays // n
+        c, s = directions[:, None, :, None]
+        array = lambda x: x.numpy().astype(np.float64).reshape(n_segments, n, w)
+        ox, oy, dx, dy = [array(x) for x in (*recorder.origin, *recorder.direction)]
+        ou, ov, du, dv = c * ox + s * oy, c * oy - s * ox, c * dx + s * dy, c * dy - s * dx
+
+        # The rays are represented by direction, distance to the center, and position of the start
+        paths = np.stack([du, dv, ov * du - ou * dv, ou * du + ov * dv, array(recorder.length), array(recorder.attenuation)])
+        median = np.median(paths, axis=2)
+        count = recorder.count.numpy().reshape(n, w)
+        median_count = np.median(count, axis=0)
+        used = np.arange(n_segments)[:, None] < median_count
+        # Mitsuba slightly moves the ray after each surface, and this depends on the angle
+        tol = 4 * mi.math.RayEpsilon * (1 + max(np.abs(ox).max(), np.abs(oy).max()))
+        outliers = np.any((np.abs(paths - median[:, :, None]) > tol) & used[:, None], axis=(0, 1)) | (count != median_count)
+        # The errors are amplified if a ray almost misses one of the surfaces
+        if np.mean(outliers) > 0.05 or np.any(median[0, used] < 0.1):
+            return None
+        return _RayTable(median, used, directions, grid)
+
+    def __init__(self, paths, used, directions, grid):
+        n_segments, self.w = used.shape
+        self.n = directions.shape[1]
+        self.directions = mi.Float(directions.T.ravel())
+
+        # The same paths for all the patterns, such that primal and backward are consistent
+        self.recorder = recorder = _PathRecorder.__new__(_PathRecorder)
+        recorder.n_rays, recorder.max_segments = self.n * self.w, n_segments
+        c, s = directions[:, None, :, None]
+        du, dv, p, start, length, attenuation = paths[:, :, None]
+        ou, ov = start * du - p * dv, start * dv + p * du
+        array = lambda x: mi.Float(np.broadcast_to(x, (n_segments, self.n, self.w)).ravel())
+        recorder.count = mi.UInt32(np.broadcast_to(used.sum(axis=0), (self.n, self.w)).ravel().astype(np.uint32))
+        recorder.origin = mi.Point2f(array(c * ou - s * ov), array(s * ou + c * ov))
+        recorder.direction = mi.Vector2f(array(c * du - s * dv), array(s * du + c * dv))
+        recorder.length, recorder.attenuation = array(length), array(attenuation)
+
+        segment, column = np.nonzero(used & (paths[5] > 0))
+        paths = paths[:, segment, column]
+        # Each path needs 2 x 4 values
+        geometry = mi.Float(paths[:4].T.ravel())
+        optics = mi.Float(np.stack([paths[4], paths[5], *np.zeros((2, column.size))]).T.ravel())
+        self._build(grid, column.size, paths[0].min(initial=1.), geometry, optics, mi.UInt32(column.astype(np.uint32)))
+
+    def _build(self, grid, n_paths, min_du, geometry, optics, column):
+        # Including the padding of the tiles
+        res = 8 * grid.tiles_x, 4 * (grid.n_tiles // grid.tiles_x)
+        corners = np.array([[grid.min[i] + k * res[i] * grid.voxel_size[i] for k in (0, 1)] for i in (0, 1)])
+        self.radius = float(np.linalg.norm(np.abs(corners).max(axis=1))) + max(grid.voxel_size)
+        self.cell = self.CELL * max(grid.voxel_size)
+        self.size = int(np.ceil(2 * self.radius / self.cell)) + 1
+        self.valid = n_paths > 0
+        if not self.valid:
+            return
+
+        # A path is relevant if it touches a voxel whose center is within the cell
+        margin = 0.5 * float(np.linalg.norm(grid.voxel_size)) + (np.sqrt(0.5) + 0.01) * self.cell
+        # Loop over all the paths, the cells along u, and the closest ones along v
+        n_v = int(np.ceil(2 * margin / min_du / self.cell)) + 1
+        idx = dr.arange(mi.UInt32, n_paths * self.size * n_v)
+        path = idx // (self.size * n_v)
+        idx -= path * (self.size * n_v)
+        i_u = idx // n_v
+        du, dv, p, start = dr.gather(mi.Vector4f, geometry, path)
+        length = dr.gather(mi.Float, optics, 4 * path)
+        u = (mi.Float(i_u) + 0.5) * self.cell - self.radius
+        i_v = mi.Int32(dr.ceil(((p + u * dv - margin) / du + self.radius) / self.cell - 0.5)) + mi.Int32(idx - i_u * n_v)
+        v = (mi.Float(i_v) + 0.5) * self.cell - self.radius
+        t = u * du + v * dv - start
+        active = (dr.abs(p - (v * du - u * dv)) <= margin) & (t >= -margin) & (t <= length + margin) & \
+            (i_v >= 0) & (i_v < self.size)
+        cell = mi.UInt32(i_v) * self.size + i_u
+
+        n_cells = self.size**2
+        first, last = dr.full(mi.UInt32, INVALID, n_cells), dr.zeros(mi.UInt32, n_cells)
+        count = dr.zeros(mi.UInt32, n_cells)
+        dr.scatter_reduce(dr.ReduceOp.Min, first, path, cell, active)
+        dr.scatter_reduce(dr.ReduceOp.Max, last, path, cell, active)
+        dr.scatter_add(count, mi.UInt32(1), cell, active)
+        dr.eval(first, last, count, cell, path, active)
+
+        # Usually, the paths are contiguous. If they cross each other (caustics), append a copy of them to the list
+        copied = (count > 0) & (last - first + 1 != count)
+        n_copied = dr.select(copied, count, 0)
+        position = n_paths + dr.prefix_sum(n_copied)
+        first = dr.select(copied, position, dr.select(count > 0, first, 0))
+        order = dr.arange(mi.UInt32, n_paths + int(dr.sum(n_copied)[0]))
+        dr.eval(position, first, order)
+        active &= dr.gather(mi.Bool, copied, cell, active)
+        dr.scatter(order, path, dr.scatter_inc(position, cell, active), active)
+
+        self.valid = dr.width(order) < 2**(32 - self.COUNT_BITS) and dr.max(count)[0] < 2**self.COUNT_BITS
+        self.table = (first << self.COUNT_BITS) | count
+        self.geometry = dr.ravel(dr.gather(mi.Vector4f, geometry, order))
+        optics = dr.gather(mi.Vector4f, optics, order)
+        optics.z = dr.reinterpret_array(mi.Float, dr.gather(mi.UInt32, column, order))
+        self.optics = dr.ravel(optics)
+        dr.eval(self.table, self.geometry, self.optics)
+
+    @dr.syntax
+    def backproject(self, grid, patterns, n_packets, sigma_t):
+        """Returns the packed volume"""
+        idx = dr.arange(mi.UInt32, n_packets * grid.size)
+        packet = idx // grid.size
+        x, y = grid.center(idx - packet * grid.size)
+        half_x, half_y = 0.5 * grid.voxel_size
+        n = dr.opaque(mi.UInt32, self.n)
+
+        dose = dr.zeros(mi.ArrayXf, (PACKET_TABLE, dr.width(idx)))
+        pattern = mi.UInt32(0)
+        while dr.hint(pattern < n, label="Patterns"):
+            c, s = dr.gather(mi.Vector2f, self.directions, pattern)
+            u, v = c * x + s * y, c * y - s * x
+            i_u, i_v = mi.UInt32((u + self.radius) / self.cell), mi.UInt32((v + self.radius) / self.cell)
+            entry = dr.gather(mi.UInt32, self.table, i_v * self.size + i_u)
+            i = entry >> self.COUNT_BITS
+            end = i + (entry & (2**self.COUNT_BITS - 1))
+            row = (packet * self.n + pattern) * self.w
+
+            while dr.hint(i < end, label="Rays"):
+                du, dv, p, start = dr.gather(mi.Vector4f, self.geometry, i)
+                length, attenuation, column, _ = dr.gather(mi.Vector4f, self.optics, i)
+                # The point of the path which is closest to the center of the voxel, and its distance
+                t = u * du + v * dv - start
+                e = p - (v * du - u * dv)
+                dx, dy = c * du - s * dv, s * du + c * dv
+                inv_x = dr.rcp(dr.select(dr.abs(dx) < 1e-7, 1e-7, dx))
+                inv_y = dr.rcp(dr.select(dr.abs(dy) < 1e-7, 1e-7, dy))
+                center_x, center_y = e * dy * inv_x, -e * dx * inv_y
+                width_x, width_y = half_x * dr.abs(inv_x), half_y * dr.abs(inv_y)
+                t0 = dr.maximum(t + dr.maximum(center_x - width_x, center_y - width_y), 0.)
+                t1 = dr.minimum(t + dr.minimum(center_x + width_x, center_y + width_y), length)
+
+                hit = t0 < t1
+                weight = dr.select(hit, _absorbed(sigma_t, attenuation, t0, t1), 0.)
+                dose += weight * dr.gather(mi.ArrayXf, patterns, row + dr.reinterpret_array(mi.UInt32, column), hit,
+                                           shape=(PACKET_TABLE, dr.width(idx)))
+                i += 1
+            pattern += 1
+
+        volume = dr.zeros(mi.Float, PACKET_TABLE * dr.width(idx))
+        dr.scatter(volume, dose, idx)
+        dr.eval(volume)
+        return volume
+
+
+def _absorbed(sigma_t, attenuation, t0, t1):
+    """`attenuation * (exp(-sigma_t * t0) - exp(-sigma_t * t1))` without cancellation. It is zero if `t0 > t1`."""
+    half = 0.5 * sigma_t * dr.maximum(t1 - t0, 0.)
+    return 2. * attenuation * dr.exp(-dr.fma(sigma_t, t0, half)) * dr.sinh(half)
 
 
 def _is_extruded(shape):
@@ -206,8 +389,7 @@ class FastVolumeIntegrator(VolumeIntegrator):
         # The paths have to be deterministic
         self.rr_depth = 2**30
         self._checked = None
-        self._matrix_key = None
-        self._matrix = None
+        self.clear_cache()
 
     def to_string(self):
         return ('FastVolumeIntegrator[\n'
@@ -216,7 +398,8 @@ class FastVolumeIntegrator(VolumeIntegrator):
                 ']')
 
     def clear_cache(self):
-        """Free the memory of the sparse matrix"""
+        """Free the memory of the table and the sparse matrix"""
+        self._table_key = self._table = None
         self._matrix_key = self._matrix = None
 
     def render(self, scene, sensor=0, seed=0, spp=0, develop=True, evaluate=True):
@@ -295,10 +478,21 @@ class FastVolumeIntegrator(VolumeIntegrator):
             return self._trace(scene, projector, center_row, n_segments)
         return recorder
 
-    def _paths(self, scene, projector, grid, row_slices, center_row):
+    def _trace_table(self, scene, projector, grid, center_row):
+        """Same as `_trace`, but also returns the table, or `None` if the vial is not round"""
+        recorder = self._trace(scene, projector, center_row)
+        n, h, w = projector.size()
+        ray, _ = projector.sample_ray(dr.arange(mi.Float, n) / n, mi.Vector2f(0.), mi.Vector2f(0.5), mi.Point2f(0.))
+        arrays = [*recorder.arrays(), ray.d.x, ray.d.y]
+        if self._table_key is None or self._table_key[0] != grid.key() or not _is_same(self._table_key[1], arrays):
+            table = _RayTable.create(recorder, ray.d.numpy()[:2].astype(np.float64), grid)
+            self._table = table if table is not None and table.valid else None
+            self._table_key = (grid.key(), arrays)
+        return (recorder, None) if self._table is None else (self._table.recorder, self._table)
+
+    def _paths(self, projector, grid, row_slices, recorder):
         """All paths which contribute to the volume, or `None` if there are not any"""
         n, h, w = projector.size()
-        recorder = self._trace(scene, projector, center_row)
         idx = dr.arange(mi.UInt32, recorder.n_rays * recorder.max_segments)
         segment = idx // recorder.n_rays
         ray = idx - segment * recorder.n_rays
@@ -337,19 +531,24 @@ class FastVolumeIntegrator(VolumeIntegrator):
         pattern = pixel_row // h
         return pattern * w + column, dr.gather(mi.UInt32, row_slices, pixel_row - pattern * h)
 
-    def _packed_index(self, projector, row_slices, paths, first, last):
-        """Index of the active pixels in the packed patterns, and whether they are required for the packets `first:last`"""
-        ray, slices = self._pixels(projector, row_slices)
-        row = dr.gather(mi.UInt32, paths.ray_row, ray)
-        valid = (slices != INVALID) & (row != INVALID) & (slices >= first * PACKET) & (slices < last * PACKET)
-        slices -= first * PACKET
-        packet = slices // PACKET
-        return (packet * paths.n_rows + row) * PACKET + slices - packet * PACKET, valid
+    def _packed_index(self, projector, row_slices, paths, first, last, size=PACKET):
+        """
+        Index of the active pixels in the packed patterns, and whether they are required for the packets `first:last`, which
+        consist of `size` slices. If `paths` is `None`, the packed patterns contain all rays.
+        """
+        row, slices = self._pixels(projector, row_slices)
+        n_rows = projector.size()[0] * projector.size()[2]
+        if paths is not None:
+            row, n_rows = dr.gather(mi.UInt32, paths.ray_row, row), paths.n_rows
+        valid = (slices != INVALID) & (row != INVALID) & (slices >= first * size) & (slices < last * size)
+        slices -= first * size
+        packet = slices // size
+        return (packet * n_rows + row) * size + slices - packet * size, valid
 
-    def _batches(self, sensor, grid, paths):
+    def _batches(self, sensor, grid, n_rows, packet=PACKET):
         """Split the packets, to limit the size of the packed arrays"""
-        n_packets = (sensor.resolution().z + PACKET - 1) // PACKET
-        size = max(1, MAX_BLOCK_SIZE // (4 * PACKET * max(grid.size, paths.n_rows)))
+        n_packets = (sensor.resolution().z + packet - 1) // packet
+        size = max(1, MAX_BLOCK_SIZE // (4 * packet * max(grid.size, n_rows)))
         return [(first, min(first + size, n_packets)) for first in range(0, n_packets, size)]
 
     def _scale(self, sensor, projector):
@@ -386,9 +585,7 @@ class FastVolumeIntegrator(VolumeIntegrator):
         while dr.hint(active, label="March"):
             line = dr.fma(mi.Vector2f(voxel), slope, offset)
             t_next = dr.minimum(dr.min(line), end)
-            # exp(-sigma_t * t) - exp(-sigma_t * t_next), without cancellation
-            half = 0.5 * sigma_t * dr.maximum(t_next - t, 0.)
-            weight = 2. * attenuation * dr.exp(-dr.fma(sigma_t, t, half)) * dr.sinh(half)
+            weight = _absorbed(sigma_t, attenuation, t, t_next)
             state = visit(state, mi.UInt32(voxel.x), mi.UInt32(voxel.y), weight, active)
 
             t = t_next
@@ -451,7 +648,8 @@ class FastVolumeIntegrator(VolumeIntegrator):
     def _matrices(self, projector, grid, paths, sigma_t):
         """The sparse matrices for all blocks of patterns"""
         key = (float(sigma_t[0]), grid.key())
-        if self._matrix is not None and self._matrix_key[0] == key and paths.is_same(self._matrix_key[1]):
+        if self._matrix is not None and self._matrix_key[0] == key and paths.n_rows == self._matrix_key[1].n_rows and \
+                _is_same(paths.arrays(), self._matrix_key[1].arrays()):
             return self._matrix
         self.clear_cache()
 
@@ -488,20 +686,31 @@ class FastVolumeIntegrator(VolumeIntegrator):
         grid = _Grid(sensor)
         sigma_t = self._sigma_t(scene)
         row_slices, center_row = self._row_slices(grid, projector)
-        paths = self._paths(scene, projector, grid, row_slices, center_row)
+        recorder, table = self._trace_table(scene, projector, grid, center_row)
+        paths = self._paths(projector, grid, row_slices, recorder)
         result = dr.zeros(mi.TensorXf, (res.z, res.y, res.x, 1))
+        data = data * self._scale(sensor, projector)
 
-        if paths is not None:
-            batches = self._batches(sensor, grid, paths)
+        if paths is not None and table is not None:
+            for first, last in self._batches(sensor, grid, recorder.n_rays, PACKET_TABLE):
+                idx, valid = self._packed_index(projector, row_slices, None, first, last, PACKET_TABLE)
+                patterns = dr.zeros(mi.Float, (last - first) * recorder.n_rays * PACKET_TABLE)
+                # More than one row of a pattern can hit the same slice
+                dr.scatter_add(patterns, data, idx, valid)
+                dr.eval(patterns)
+                volume = table.backproject(grid, patterns, last - first, sigma_t)
+                idx, voxel = self._packed_voxels(res, grid, first, last, PACKET_TABLE)
+                dr.scatter(result.array, dr.gather(mi.Float, volume, idx), voxel)
+                dr.eval(result)
+        elif paths is not None:
+            batches = self._batches(sensor, grid, paths.n_rows)
             packed = [dr.zeros(mi.Float, (last - first) * grid.size * PACKET) for first, last in batches]
-            data = data * self._scale(sensor, projector)
             patterns = [None] * len(batches)
             for matrix in self._matrices(projector, grid, paths, sigma_t):
                 for i, (first, last) in enumerate(batches):
                     if patterns[i] is None:
                         idx, valid = self._packed_index(projector, row_slices, paths, first, last)
                         patterns[i] = dr.zeros(mi.Float, (last - first) * paths.n_rows * PACKET)
-                        # More than one row of a pattern can hit the same slice
                         dr.scatter_add(patterns[i], data, idx, valid)
                         dr.eval(patterns[i])
                     self._multiply(grid, matrix, patterns[i], paths.n_rows, packed[i], last - first)
@@ -516,30 +725,31 @@ class FastVolumeIntegrator(VolumeIntegrator):
         sensor.film().data = result
         return result
 
-    def _packed_voxels(self, res, grid, first, last):
-        """Index in the packed volume and in the volume, for all voxels of the packets `first:last`"""
-        first_slice, last_slice = first * PACKET, min(last * PACKET, res.z)
+    def _packed_voxels(self, res, grid, first, last, size=PACKET):
+        """Index in the packed volume and in the volume, for all voxels of the packets `first:last` with `size` slices"""
+        first_slice, last_slice = first * size, min(last * size, res.z)
         i = dr.arange(mi.UInt32, (last_slice - first_slice) * res.y * res.x)
         yz = i // res.x
         x = i - yz * res.x
         z = yz // res.y
         y = yz - z * res.y
-        packet = z // PACKET
-        return (packet * grid.size + grid.index(x, y)) * PACKET + z - packet * PACKET, i + first_slice * res.y * res.x
+        packet = z // size
+        return (packet * grid.size + grid.index(x, y)) * size + z - packet * size, i + first_slice * res.y * res.x
 
     def _backward(self, scene, sensor, projector, grad_in):
         res = sensor.resolution()
         grid = _Grid(sensor)
         sigma_t = self._sigma_t(scene)
         row_slices, center_row = self._row_slices(grid, projector)
-        paths = self._paths(scene, projector, grid, row_slices, center_row)
+        recorder, _ = self._trace_table(scene, projector, grid, center_row)
+        paths = self._paths(projector, grid, row_slices, recorder)
         result = dr.zeros(mi.Float, projector.active_size())
         if paths is None:
             return result
         # If only a part of the pixels is active, skip the packets without any of them
         sparse = projector.active_size() < np.prod(projector.size())
 
-        for first, last in self._batches(sensor, grid, paths):
+        for first, last in self._batches(sensor, grid, paths.n_rows):
             volume = dr.zeros(mi.Float, (last - first) * grid.size * PACKET)
             idx, voxel = self._packed_voxels(res, grid, first, last)
             dr.scatter(volume, dr.gather(mi.Float, grad_in.array, voxel), idx)
