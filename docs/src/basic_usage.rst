@@ -168,6 +168,25 @@ Other entries are optional:
          disabled. This can significantly speed up the optimization for objects
          not covering the entire projection surface. Defaults to False.
 
+    *  - ``transmission_only``
+       - ``bool``
+       - If enabled, reflections at the interfaces of the vial are ignored.
+         Defaults to True.
+
+    *  - ``regular_sampling``
+       - ``bool``
+       - If enabled, a single light path starts from the center of each projector
+         pixel, and ``spp`` is ignored. Otherwise, the light paths start from
+         random positions within the pixels. Defaults to False.
+
+    *  - ``fast_mode``
+       - ``bool`` or ``"auto"``
+       - A much faster implementation for the most common setup, see
+         :ref:`fast_mode`. ``"auto"`` uses it whenever it provides the same
+         result. If ``true``, ``regular_sampling`` is enabled as well, and there
+         is an error if the setup is not supported. ``false`` disables it.
+         Defaults to ``"auto"``.
+
     *  - ``output``
        - ``str``
        - The output directory where the results will be saved. If not specified,

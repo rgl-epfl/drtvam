@@ -5,6 +5,14 @@ Being an experimental research framework, Dr.TVAM does not strictly follow the
 `Semantic Versioning <https://semver.org/>`_ convention. That said, we will
 strive to document breaking API changes in the release notes below.
 
+Dr. TVAM 0.11.0
+---------------
+*Unreleased*
+
+- Add a fast mode which is around 10x faster for collimated projectors and vials without scattering. It is used automatically if ``regular_sampling`` and ``transmission_only`` are enabled, see :ref:`fast_mode`. The new option ``fast_mode`` can be used to enforce or to disable it.
+- Fix rays which got stuck in one row of voxels, if they enter the volume exactly on a grid line.
+- ``true`` and ``false`` can be used for overrides in the command line, for example ``-Dfast_mode=true``. Before, ``false`` was interpreted as a non-empty string and hence as true.
+
 Dr. TVAM 0.10.0
 ---------------
 *November 13, 2026*

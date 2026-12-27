@@ -344,6 +344,33 @@ With this we could reduce the rendering time to about 0m08s
   :width: 200
 
 
+.. _fast_mode:
+
+Fast mode
+---------
+For the most common setup, there is an implementation which is around 10x faster. The previous example uses it already,
+because by default it is selected automatically if it provides the same result. Without it (``"fast_mode": false``), the
+optimization would take 6.8s instead of 0.8s on the same GPU, not including the export of the results. So before you reduce the
+quality any further, check whether your setup fulfills all of the following conditions:
+
+- ``regular_sampling`` and ``transmission_only`` are enabled. ``"fast_mode": true`` does that for you.
+- The projector is ``collimated`` with a ``circular`` motion.
+- The cross section of the vial is the same for all z. That is the case for ``index_matched``, ``cylindrical``,
+  ``double_cylindrical`` and ``square``. ``custom`` vials and occlusions are supported if they are extruded along z and transparent.
+- The resin does not scatter, i.e. the ``albedo`` is 0.
+- The sensor is of type ``dda``, not surface aware, and not higher than the vial.
+
+Otherwise, Dr.TVAM prints which condition is not fulfilled, and uses the general implementation:
+
+.. code-block:: text
+
+    Fast mode is not used because 'regular_sampling' is disabled.
+
+How does it work? In this case, a ray never leaves its slice of the volume, and all the rows of a pattern follow the same path. So
+only one row per pattern has to be traced through the vial. Which rays cross a voxel is the same for all slices as well, and therefore
+it can be stored in a sparse matrix. The matrix needs up to 2 GB of GPU memory. If it is larger, it is split and calculated again for
+each iteration, which is slower.
+
 Reducing sensor resolution
 --------------------------
 As a last resort, if your printing quality is expected to be suboptimal anway or your target is very simple, you can also simply reduce the sampling of the object space to a low value.

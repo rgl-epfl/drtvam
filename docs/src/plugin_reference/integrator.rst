@@ -69,6 +69,34 @@ It takes the following parameters:
         attenuation at the interfaces. Defaults to ``True``.
 
 
+Fast volume integrator (``fastvolumeintegrator``)
+-------------------------------------------------
+
+This integrator provides the same result as the volume integrator with
+``regular_sampling`` and ``transmission_only``, but it is around 10x faster. It
+only supports collimated projectors, and vials without scattering whose cross
+section is the same for all z. The conditions are listed in :ref:`fast_mode`.
+An error is raised if the scene is not supported.
+
+.. code-block:: python
+
+    integrator = mi.load_dict({
+        'type': 'fastvolumeintegrator',
+        'print_time': 20.0,
+    })
+
+It accepts the same parameters as the volume integrator, except that
+``regular_sampling`` is enabled by default. The dose can only be differentiated
+with respect to the patterns, but not e.g. the extinction of the medium.
+To check if a scene is supported, use
+
+.. code-block:: python
+
+    from drtvam.integrators.fast import fast_mode_issue
+
+    # None, or a string with the reason why it is not possible
+    fast_mode_issue(scene, sensor, integrator)
+
 Radon integrator (``radon``)
 ----------------------------
 

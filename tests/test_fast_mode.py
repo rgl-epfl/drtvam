@@ -1,0 +1,261 @@
+import json
+
+import numpy as np
+import pytest
+
+import drtvam
+import mitsuba as mi
+import drjit as dr
+from drtvam.geometry import geometries
+from drtvam.integrators import fast
+from drtvam.optimize import optimize
+
+MEDIUM = {'ior': 1.4849, 'extinction': 0.3, 'albedo': 0.0}
+VIALS = {
+    'index_matched': {'type': 'index_matched', 'r': 7., 'medium': MEDIUM},
+    'cylindrical': {'type': 'cylindrical', 'r_int': 7., 'r_ext': 8., 'ior': 1.52, 'medium': MEDIUM},
+    # The sensor is larger than the vial
+    'small_cylindrical': {'type': 'cylindrical', 'r_int': 1.8, 'r_ext': 2., 'ior': 1.52, 'medium': MEDIUM},
+    'square': {'type': 'square', 'w_int': 7., 'w_ext': 8., 'ior': 1.52, 'medium': MEDIUM},
+    # Two segments per ray
+    'double_cylindrical': {'type': 'double_cylindrical', 'r_ext_outer': 8., 'r_int_outer': 7., 'r_ext_inner': 1.2,
+                           'r_int_inner': 1., 'ior_outer': 1.52, 'ior_inner': 1.5, 'ior_inside_inner': 1.4,
+                           'medium': MEDIUM},
+}
+VARIANTS = ['cuda_ad_mono', 'llvm_ad_mono']
+
+
+def build_scene(vial, projector={}, sensor={}, film={}):
+    return mi.load_dict({
+        'type': 'scene',
+        'projector': {
+            'type': 'collimated',
+            'n_patterns': 30,
+            'resx': 56,
+            'resy': 33,
+            'pixel_size': 0.101,
+            'motion': 'circular',
+            'distance': 20.
+        } | projector if 'patterns' not in projector else projector,
+        'sensor': {
+            'type': 'dda',
+            'to_world': mi.ScalarTransform4f().scale([4., 3.7, 3.]),
+            'film': {'type': 'vfilm', 'resx': 43, 'resy': 36, 'resz': 21} | film,
+        } | sensor
+    } | geometries[vial['type']](vial).to_dict())
+
+
+def load_integrators(**props):
+    props = {'max_depth': 16, 'rr_depth': 16, 'regular_sampling': True, 'print_time': 2.} | props
+    return [mi.load_dict({'type': name} | props) for name in ('fastvolumeintegrator', 'volumeintegrator')]
+
+
+def random_array(shape, seed=0):
+    return np.random.default_rng(seed).random(shape, dtype=np.float32)
+
+
+def dose_and_gradient(scene, integrator, data, weights):
+    """Dose, and the gradient of the sum of the weighted dose"""
+    params = mi.traverse(scene)
+    data = mi.Float(data)
+    dr.enable_grad(data)
+    params['projector.active_data'] = data
+    params.update()
+    dose = mi.render(scene, params, integrator=integrator, spp=1)
+    dr.backward(dr.sum(dose * mi.TensorXf(weights), axis=None))
+    return dose.numpy(), dr.grad(data).numpy()
+
+
+def assert_same(scene, tol=2e-4, integrators=None):
+    fast_integrator, integrator = integrators or load_integrators()
+    data = random_array(scene.emitters()[0].active_size())
+    weights = random_array((*reversed(scene.sensors()[0].resolution()), 1), seed=1)
+    dose, gradient = dose_and_gradient(scene, fast_integrator, data, weights)
+    dose_ref, gradient_ref = dose_and_gradient(scene, integrator, data, weights)
+
+    assert dose.shape == dose_ref.shape and gradient.shape == gradient_ref.shape
+    assert np.linalg.norm(dose_ref) > 0
+    assert np.linalg.norm(dose - dose_ref) < tol * np.linalg.norm(dose_ref)
+    assert np.linalg.norm(gradient - gradient_ref) < tol * np.linalg.norm(gradient_ref)
+    # The gradient is the exact transpose
+    assert np.isclose(np.vdot(dose.astype(np.float64), weights), np.vdot(data.astype(np.float64), gradient), rtol=1e-5)
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+@pytest.mark.parametrize("vial", VIALS)
+def test_same_as_volume_integrator(variant, vial):
+    mi.set_variant(variant)
+    assert_same(build_scene(VIALS[vial]))
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+@pytest.mark.parametrize("projector", [
+    {'clockwise': True, 'n_patterns': 1},
+    # Several pixels per voxel, and slices without any pixel
+    {'resx': 130, 'resy': 47, 'pixel_size': 0.03},
+    # Several voxels per pixel, and the projector is higher than the sensor
+    {'resx': 10, 'resy': 10, 'pixel_size': 0.41},
+    {'cropx': 21, 'cropy': 13, 'crop_offset_x': 9, 'crop_offset_y': 11},
+])
+def test_projector(variant, projector):
+    mi.set_variant(variant)
+    assert_same(build_scene(VIALS['cylindrical'], projector))
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+def test_ray_on_grid_line(variant):
+    mi.set_variant(variant)
+    # One of the rays starts almost exactly on a grid line. It was stuck in a row of voxels in the DDA of the sensor.
+    projector = {'n_patterns': 400, 'resx': 800, 'resy': 1, 'pixel_size': 0.01}
+    sensor = {'to_world': mi.ScalarTransform4f().scale(4.)}
+    assert_same(build_scene(VIALS['index_matched'], projector, sensor, {'resx': 400, 'resy': 400, 'resz': 1}), tol=1e-4)
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+def test_active_pixels(variant):
+    mi.set_variant(variant)
+    patterns = random_array((30, 33, 56), seed=2)
+    patterns[patterns < 0.9] = 0
+    patterns[:, :, 25:30] = 0
+    projector = {'type': 'collimated', 'patterns': mi.TensorXf(patterns), 'filter_nonzero': True, 'pixel_size': 0.101,
+                 'motion': 'circular', 'distance': 20.}
+    scene = build_scene(VIALS['cylindrical'], projector)
+    assert scene.emitters()[0].active_size() < 0.2 * patterns.size
+    assert_same(scene)
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+def test_no_light(variant):
+    mi.set_variant(variant)
+    # All pixels are above the sensor
+    scene = build_scene(VIALS['cylindrical'], {'resy': 100, 'cropy': 3})
+    data, weights = random_array(30 * 3 * 56), random_array((21, 36, 43, 1))
+    dose, gradient = dose_and_gradient(scene, load_integrators()[0], data, weights)
+    assert np.all(dose == 0) and np.all(gradient == 0)
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+def test_memory_limits(variant, monkeypatch):
+    mi.set_variant(variant)
+    monkeypatch.setattr(fast, 'MAX_MATRIX_SIZE', 0)
+    monkeypatch.setattr(fast, 'MAX_BLOCK_SIZE', 100_000)
+    assert_same(build_scene(VIALS['cylindrical']))
+    monkeypatch.setattr(fast, 'MAX_MATRIX_SIZE', 2**30)
+    assert_same(build_scene(VIALS['cylindrical']))
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+def test_changed_scene(variant):
+    mi.set_variant(variant)
+    scene = build_scene(VIALS['cylindrical'])
+    params = mi.traverse(scene)
+    integrators = load_integrators()
+    # The matrix is stored, but it should not be used anymore if something changes
+    for key, value in [(None, None), ('printing_medium.sigma_t.value.value', 0.1), ('vial_interior.bsdf.eta', 0.9)]:
+        if key is not None:
+            params[key] = value
+            params.update()
+        assert_same(scene, integrators=integrators)
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+def test_forward_ad(variant):
+    mi.set_variant(variant)
+    scene = build_scene(VIALS['cylindrical'])
+    params = mi.traverse(scene)
+    patterns = mi.Float(random_array(scene.emitters()[0].active_size()))
+
+    a = mi.Float(1.)
+    dr.enable_grad(a)
+    params['projector.active_data'] = a * a * patterns
+    params.update()
+    dose = mi.render(scene, params, integrator=load_integrators()[0])
+    dr.forward(a)
+    assert np.linalg.norm(dose.numpy()) > 0
+    assert np.allclose(dr.grad(dose).numpy(), 2 * dose.numpy(), rtol=1e-4)
+
+
+@pytest.mark.parametrize("change, issue", [
+    ({}, None),
+    ({'integrator': {'regular_sampling': False}}, "regular_sampling"),
+    ({'integrator': {'transmission_only': False}}, "transmission_only"),
+    ({'integrator': {'sample_time': True}}, "sample_time"),
+    ({'projector': {'type': 'lens', 'aperture_radius': 1., 'focus_distance': 20.}}, "not collimated"),
+    ({'sensor': {'type': 'ratio', 'majorant': 1.}}, "'dda'"),
+    ({'film': {'surface_aware': True}}, "surface aware"),
+    ({'sensor': {'to_world': mi.ScalarTransform4f().scale(41.)}}, "higher"),
+    ({'vial': {'medium': MEDIUM | {'albedo': 0.5, 'phase': {'type': 'rayleigh'}}}}, "scattering"),
+    ({'vial': {'occlusions': [{'filename': 'tests/files/occlusion.ply'}]}}, "neither clear nor index matched"),
+    # A tilted plate, see below
+    ({'vial': {'occlusions': [{'filename': None, 'bsdf': {'type': 'null'}}]}}, "changes along z"),
+])
+@pytest.mark.parametrize("variant", ['llvm_ad_mono'])
+def test_issues(variant, change, issue, tmp_path):
+    mi.set_variant(variant)
+    vial = VIALS['cylindrical'] | change.get('vial', {})
+    if issue == "changes along z":
+        mi.load_dict({'type': 'cube', 'to_world': mi.ScalarTransform4f().rotate([1, 0, 0], 20)}).write_ply(
+            str(tmp_path / 'tilted.ply'))
+        vial['occlusions'][0]['filename'] = str(tmp_path / 'tilted.ply')
+    scene = build_scene(vial, change.get('projector', {}), change.get('sensor', {}), change.get('film', {}))
+    integrator = load_integrators(**change.get('integrator', {}))[1]
+    result = fast.fast_mode_issue(scene, scene.sensors()[0], integrator)
+    if issue is None:
+        assert result is None
+    else:
+        assert issue in result
+        with pytest.raises(Exception):
+            mi.render(scene, integrator=load_integrators(**change.get('integrator', {}))[0])
+
+
+@pytest.mark.parametrize("variant", ['llvm_ad_mono'])
+def test_only_gradients_of_patterns(variant):
+    mi.set_variant(variant)
+    scene = build_scene(VIALS['cylindrical'])
+    params = mi.traverse(scene)
+    dr.enable_grad(params['printing_medium.sigma_t.value.value'])
+    params.update()
+    dose = mi.render(scene, params, integrator=load_integrators()[0])
+    with pytest.raises(Exception):
+        dr.backward(dr.sum(dose, axis=None))
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+@pytest.mark.parametrize("options", [{}, {'filter_radon': True, 'progressive': True}])
+def test_optimize(variant, options, tmp_path, capsys):
+    mi.set_variant(variant)
+
+    def run(name, **changes):
+        output = tmp_path / name
+        (output / 'patterns').mkdir(parents=True)
+        config = {
+            'vial': VIALS['cylindrical'],
+            'projector': {'type': 'collimated', 'n_patterns': 40, 'resx': 60, 'resy': 50, 'pixel_size': 0.05,
+                          'motion': 'circular', 'distance': 20},
+            'sensor': {'type': 'dda', 'scalex': 2, 'scaley': 2, 'scalez': 1.2,
+                       'film': {'type': 'vfilm', 'resx': 40, 'resy': 40, 'resz': 24}},
+            'target': {'filename': 'tests/files/box_hole.ply', 'size': 1.6},
+            'loss': {'type': 'threshold', 'tl': 0.8, 'tu': 0.95},
+            'n_steps': 7, 'output': str(output)
+        } | options | changes
+        optimize(json.loads(json.dumps(config)))
+        return np.load(output / 'loss.npy'), np.load(output / 'final.npy')
+
+    loss_ref, dose_ref = run('reference', fast_mode=False, regular_sampling=True, spp=1, spp_ref=1)
+    # It is used automatically
+    capsys.readouterr()
+    loss, dose = run('auto', regular_sampling=True, spp=1, spp_ref=1)
+    assert "Fast mode is not used" not in capsys.readouterr().out
+    assert np.allclose(loss, loss_ref, rtol=0.01)
+    assert np.allclose(dose, dose_ref, atol=0.01)
+    # `fast_mode` implies `regular_sampling`
+    loss_fast, _ = run('fast', fast_mode=True)
+    assert np.allclose(loss, loss_fast, rtol=0.01)
+    # but it is not the default
+    run('general', spp=1, spp_ref=1, n_steps=1)
+    assert "Fast mode is not used because 'regular_sampling' is disabled" in capsys.readouterr().out
+
+    with pytest.raises(ValueError, match="'regular_sampling' is disabled"):
+        run('error', fast_mode=True, regular_sampling=False)
+    with pytest.raises(ValueError, match="fast_mode"):
+        run('invalid', fast_mode='maybe')

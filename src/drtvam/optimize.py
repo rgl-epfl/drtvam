@@ -13,6 +13,7 @@ from drtvam.utils import save_img, save_vol, save_histogram, discretize, iou_los
 from drtvam.utils import wasserstein_distance_volumes, calculate_absorbed_dose
 from drtvam.loss import losses
 from drtvam.lbfgs import LBFGS, LinearLBFGS
+from drtvam.integrators import fast
 
 from drtvam.physical_models import assemble_physical_forward_model
 
@@ -122,7 +123,11 @@ def optimize(config, patterns_fwd=None):
     time = config.get('time', 1.) # Print duration in seconds
     progressive = config.get('progressive', False)
     transmission_only = config.get('transmission_only', True)
-    regular_sampling = config.get('regular_sampling', False)
+    fast_mode = config.get('fast_mode', 'auto')
+    if fast_mode not in (True, False, 'auto'):
+        raise ValueError(f"Invalid value for 'fast_mode': '{fast_mode}'. It must be either true, false or 'auto'.")
+    # The fast mode shoots one ray from the center of each pixel
+    regular_sampling = config.get('regular_sampling', fast_mode is True)
     sensor = None
     final_sensor = None
     for s in scene.sensors():
@@ -140,14 +145,27 @@ def optimize(config, patterns_fwd=None):
     surface_aware = sensor.film().surface_aware
     filter_radon = config.get('filter_radon', False) # Disable DMD pixels where the Radon transform is zero
 
-    integrator = mi.load_dict({
-        'type': 'volumeintegrator',
-        'max_depth': 3 if progressive else max_depth,
-        'rr_depth': rr_depth,
-        'print_time': time,
-        'transmission_only': transmission_only,
-        'regular_sampling': regular_sampling
-    })
+    def load_integrator(sensor, max_depth, rr_depth):
+        props = {
+            'max_depth': max_depth,
+            'rr_depth': rr_depth,
+            'print_time': time,
+            'transmission_only': transmission_only,
+            'regular_sampling': regular_sampling
+        }
+        integrator = mi.load_dict({'type': 'volumeintegrator'} | props)
+        if fast_mode is False:
+            return integrator
+        # Same result but much faster, if the scene is simple enough
+        issue = fast.fast_mode_issue(scene, sensor, integrator)
+        if issue is None:
+            return mi.load_dict({'type': 'fastvolumeintegrator'} | props)
+        if fast_mode is True:
+            raise ValueError(f"'fast_mode' is not possible because {issue}.")
+        print(f"Fast mode is not used because {issue}.")
+        return integrator
+
+    integrator = load_integrator(sensor, 3 if progressive else max_depth, rr_depth)
 
     # Computing reference
     if surface_aware:
@@ -265,14 +283,7 @@ def optimize(config, patterns_fwd=None):
     loss_hist = np.zeros(n_steps)
     timing_hist = np.zeros((n_steps, 2))
 
-    integrator_final = mi.load_dict({
-        'type': 'volumeintegrator',
-        'max_depth': config.get('max_depth_ref', 16),
-        'rr_depth': config.get('rr_depth_ref', 8),
-        'transmission_only': transmission_only,
-        'regular_sampling': regular_sampling,
-        'print_time': time
-    })
+    integrator_final = load_integrator(final_sensor, config.get('max_depth_ref', 16), config.get('rr_depth_ref', 8))
 
     if patterns_fwd is not None:
         print("Using provided patterns for forward mode.")
@@ -375,6 +386,8 @@ def optimize(config, patterns_fwd=None):
                 # Adjoint timing
                 timing_hist[i, 1] = sum([h['execution_time'] for h in dr.kernel_history() if h['type'] == dr.KernelType.JIT])
         params.update(opt)
+        if isinstance(integrator, fast.FastVolumeIntegrator):
+            integrator.clear_cache()
 
 
     print("Rendering final state...")
@@ -504,9 +517,9 @@ class OverrideAction(argparse.Action):
         except ValueError:
             raise ValueError("Invalid parameter override. Use the format '-D key=value'")
 
-        # Try to convert the value to a number if possible
+        # Try to convert the value to a boolean or a number if possible
         try:
-            value = int(value)
+            value = {'true': True, 'false': False}[value.lower()] if value.lower() in ('true', 'false') else int(value)
         except ValueError:
             try:
                 value = float(value)

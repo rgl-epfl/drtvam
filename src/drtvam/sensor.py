@@ -356,7 +356,8 @@ class DDAVolumetricSensor(VolumetricSensor):
 
         is_valid_dir = dr.abs(ray.d) > 1e-8
         dtmax = dr.select(is_valid_dir, (next_voxel_pos - grid_start) / ray.d, dr.inf)
-        dtmax[dtmax < 0] = dr.inf
+        # Due to rounding errors, a ray which starts on a grid line can already be slightly behind it
+        dtmax = dr.maximum(dtmax, 0.)
         tstep = dr.select(is_valid_dir, self.voxel_size / ray.d * step_dir, dr.inf)
 
         current_voxel = mi.Vector3i(start_voxel)
