@@ -1,49 +1,94 @@
 .. _performance_tips:
 
-
 Performance Tips
 ================
 
-In principle, optimizing TVAM patterns has a computational complexity cost of 
+A few options decide whether an optimization takes minutes or seconds. Which ones you can use depends on your setup:
 
-.. math::
+.. list-table::
+    :widths: 45 55
+    :header-rows: 1
 
-   \mathcal{O}(N_x \cdot N_y \cdot \sqrt{N_{s,x} \cdot N_{s,y}}  \cdot N_\text{angles} \cdot \mathrm{spp}) \approx \mathcal{O}(N^4 \cdot \mathrm{spp})
+    * - Your setup
+      - Recommended options
+    * - Collimated projector, no scattering
+      - ``"fast_mode": true`` and ``"filter_radon": true``
+    * - Lens or telecentric projector, no scattering
+      - ``"filter_radon": true``, and the lowest ``spp`` with a good result
+    * - Scattering resin
+      - ``"filter_radon": true``, and a high ``spp``
+    * - Reflections cannot be ignored
+      - ``"transmission_only": false``, and ``"filter_radon": true``
 
+Use an NVIDIA GPU (``--backend cuda``, the default) if possible. Depending on the parameters, it is 10x-100x faster than the CPU.
 
-where :math:`N_x`, :math:`N_y` are the number of pixels vertically and horizontally on the detector.
-:math:`N_{s,x}`, :math:`N_{s,y}` are the number of voxels in the 3D printed object space  in each spatial dimension.
-:math:`N_\text{angles}` is the number of projection angles, and :math:`\mathrm{spp}` is the number of samples per pixel used to render each projection.
-The :math:`\sqrt{}` is required as the discretized volume can have rectangular shape and then the average amount of steps each ray needs to perform is proportional to :math:`\sqrt{}`.
-The qualitative reasoning is, there is roughly NxN pixels on the projector. Each ray needs to be propagated N steps through the voxel volume. And then this needs to be done for N angles. If we shoot more than 1 ray per pixel, we multiply with the ``spp``.
+Overview
+--------
+The following times are for the same benchy with 150 x 150 x 150 voxels, 300 patterns with 200 x 200 pixels, and 40 steps on an NVIDIA RTX 3060.
+Each row adds one option to the previous one. The quality is the same for all of them (IoU of 1.0).
 
+.. list-table::
+    :widths: 40 20 20 20
+    :header-rows: 1
 
-Since all these parameters need to be sufficiently high to get good quality prints, the total computation time can be significant. 
-For example, to obtain a two times better resolution in each dimension, the computation time increases by a factor of 16.
-For a factor of 4 increase in resolution, the computation time increases by a factor of 512!
+    * - Options
+      - Optimization
+      - Speedup
+      - Full command
+    * - :ref:`Start <performance_start>` (``spp`` = 8)
+      - 121 s
+      - 1x
+      - 128 s
+    * - \+ :ref:`filter_radon <performance_filter_radon>`
+      - 63 s
+      - 1.9x
+      - 69 s
+    * - \+ :ref:`transmission_only <performance_transmission_only>`
+      - 42 s
+      - 2.9x
+      - 48 s
+    * - \+ :ref:`spp = 1 and regular_sampling <performance_spp>`
+      - 6.7 s
+      - 18x
+      - 11 s
+    * - \+ :ref:`fast_mode <fast_mode>`
+      - **0.9 s**
+      - **130x**
+      - **6 s**
 
+*Optimization* is the time of the calculations on the GPU. The *full command* also includes the start of Python, the compilation, and the export of the results.
 
+For larger prints, the optimization dominates. The benchy with 400 x 400 x 400 voxels, 400 patterns with 400 x 400 pixels, and 40 steps:
 
-In practice, however, several optimizations can be used to significantly reduce the computation time.
+.. list-table::
+    :widths: 40 20 20 20
+    :header-rows: 1
 
-If you use a collimated projector and a resin without scattering, set ``"fast_mode": true`` first. It is around 10x faster than the general implementation, see :ref:`fast_mode`.
+    * - Vial
+      - Without fast mode
+      - With fast mode
+      - Speedup
+    * - ``cylindrical``
+      - 174 s
+      - **16 s**
+      - 11x
+    * - ``index_matched``
+      - 185 s
+      - **12 s**
+      - 15x
 
-For all other setups, we would definitely recommend to try our ``filter_radon``, ``transmission_only``, and reducing ``spp`` first, as they usually provide the largest speedup with minimal impact on quality.
-It is a good idea to try each of these optimizations one by one, and check the impact on both performance and quality on the patterns
+Both columns use ``filter_radon``, ``transmission_only``, ``regular_sampling`` and ``spp`` = 1. The times without fast mode are from Dr.TVAM 0.9.0.
 
-Also, we definitely recommend to use a CUDA enabled NVIDIA GPU to run Dr.TVAM, as the performance on CPU is significantly lower. It can be up to 10x-100x faster on an GPU depending on the parameters.
+.. _performance_start:
 
-Note, all patterns shown below have a gamma correction of 0.5 applied to enhance visibility.
-
-Simple Example
-----------------
-Let's consider this benchy example. 
-On Ubuntu 24.04 and a NVIDIA RTX 3060 GPU, the following configuration file will run in about 2min15s.
+Starting point
+--------------
+This is the configuration file of the first row. All the following sections only show what changes.
 
 .. raw:: html
 
    <details>
-   <summary><a>Simple example</a></summary>
+   <summary><a>Show the full configuration</a></summary>
 
 .. code-block:: json
 
@@ -96,348 +141,62 @@ On Ubuntu 24.04 and a NVIDIA RTX 3060 GPU, the following configuration file will
         "n_steps": 40,
         "spp": 8,
         "spp_ref": 8,
-        "spp_grad": 8 
+        "spp_grad": 8
     }
-
 
 .. raw:: html
 
    </details>
 
+The histogram of the dose, and one of the patterns. All patterns on this page are shown with a gamma correction of 0.5.
 
 .. image:: resources/performance/histogram.png
   :width: 400
-   
+
 .. image:: resources/performance/normal.png
   :width: 200
-
-Apply Filter Radon 
-------------------
-``filter_radon`` checks which pixels are actually contributing to the final image, and only renders those. That means, pixels which do not intersect the target at any angle are not rendered at all. This can significantly reduce the number of rays that need to be traced, especially for targets which do not fill the DMD entirely. Let's try it for the benchy example above.
-So that means also, if the target is only 3mm but your DMD is 20mm wide, a lot of pixels will not contribute to the final image. The speedup can be often 2-10x or more, depending on the target size and shape.
-In this case, since our DMD is quite small, the new configuration file will run in about 1min05s.
-
-.. raw:: html
-
-   <details>
-   <summary><a>Simple example</a></summary>
-
-.. code-block:: json
-
-    {
-        "vial": {
-            "type": "cylindrical",
-            "r_int": 7.5,
-            "r_ext": 8.0,
-            "ior": 1.54,
-            "medium": {
-                "ior": 1.49,
-                "phase": {"type": "rayleigh"},
-                "extinction": 0.1,
-                "albedo": 0.0
-            }
-        },
-        "projector": {
-            "type": "collimated",
-            "n_patterns": 300,
-            "resx": 200,
-            "resy": 200,
-            "pixel_size": 20e-3,
-            "motion": "circular",
-            "distance": 20
-        },
-        "sensor": {
-            "type": "dda",
-            "scalex": 3,
-            "scaley": 3,
-            "scalez": 3,
-            "film": {
-                "type": "vfilm",
-                "resx": 150,
-                "resy": 150,
-                "resz": 150
-            }
-        },
-        "target": {
-            "filename": "benchy.ply",
-            "size": 3.0
-        },
-        "loss": {
-            "type": "threshold",
-            "tl": 0.7,
-            "tu": 0.9
-        },
-        "transmission_only": false,
-        "regular_sampling": false,
-        "filter_radon": true,
-        "n_steps": 40,
-        "spp": 8,
-        "spp_ref": 8,
-        "spp_grad": 8 
-    }
-
-
-.. raw:: html
-
-   </details>
-
-.. image:: resources/performance/histogram_filter_radon.png
-  :width: 400
-
-.. image:: resources/performance/filter_radon.png
-  :width: 200
-
-Sample Transmission Only
-------------------------
-For a round vial, as in this case, backreflected light is minimal. Therefore, we can enable
-``transmission_only`` to only consider light that goes straight through the target. This will further reduce the number of rays that need to be traced, and the new configuration file will run in about 0m44s.
-
-
-.. raw:: html
-
-   <details>
-   <summary><a>Simple example</a></summary>
-
-.. code-block:: json
-
-    {
-        "vial": {
-            "type": "cylindrical",
-            "r_int": 7.5,
-            "r_ext": 8.0,
-            "ior": 1.54,
-            "medium": {
-                "ior": 1.49,
-                "phase": {"type": "rayleigh"},
-                "extinction": 0.1,
-                "albedo": 0.0
-            }
-        },
-        "projector": {
-            "type": "collimated",
-            "n_patterns": 300,
-            "resx": 200,
-            "resy": 200,
-            "pixel_size": 20e-3,
-            "motion": "circular",
-            "distance": 20
-        },
-        "sensor": {
-            "type": "dda",
-            "scalex": 3,
-            "scaley": 3,
-            "scalez": 3,
-            "film": {
-                "type": "vfilm",
-                "resx": 150,
-                "resy": 150,
-                "resz": 150
-            }
-        },
-        "target": {
-            "filename": "benchy.ply",
-            "size": 3.0
-        },
-        "loss": {
-            "type": "threshold",
-            "tl": 0.7,
-            "tu": 0.9
-        },
-        "transmission_only": true,
-        "regular_sampling": false,
-        "filter_radon": true,
-        "n_steps": 40,
-        "spp": 8,
-        "spp_ref": 8,
-        "spp_grad": 8 
-    }
-
-
-.. raw:: html
-
-   </details>
-
-
-.. image:: resources/performance/histogram_transmission.png
-  :width: 400
-
-.. image:: resources/performance/transmission.png
-  :width: 200
-
-Reducing spp
-----------------
-Finally, we can try to reduce the number of samples per pixel (spp) used during the optimization. In the case of no scattering or no blurred projection (for example :ref:`real lens projector <lens_projector>`), choosing a ``spp`` of 1 is often sufficient to get good results. We also need to reduce ``spp_grad`` to 1, which is the number of samples per pixel used to compute the gradient during optimization.
-Since we use ``spp_ref`` only for the final reference rendering, we can keep them at 8 to check if the optimization is converging correctly.
-We can also turn on ``regular_sampling`` which samples a ray from the center position of each pixel, instead of randomly sampling within the pixel area. This reduces variance and can help convergence when using low ``spp``.
-With this we could reduce the rendering time to about 0m08s
-
-
-.. raw:: html
-
-   <details>
-   <summary><a>Simple example</a></summary>
-
-.. code-block:: json
-
-    {
-        "vial": {
-            "type": "cylindrical",
-            "r_int": 7.5,
-            "r_ext": 8.0,
-            "ior": 1.54,
-            "medium": {
-                "ior": 1.49,
-                "phase": {"type": "rayleigh"},
-                "extinction": 0.1,
-                "albedo": 0.0
-            }
-        },
-        "projector": {
-            "type": "collimated",
-            "n_patterns": 300,
-            "resx": 200,
-            "resy": 200,
-            "pixel_size": 20e-3,
-            "motion": "circular",
-            "distance": 20
-        },
-        "sensor": {
-            "type": "dda",
-            "scalex": 3,
-            "scaley": 3,
-            "scalez": 3,
-            "film": {
-                "type": "vfilm",
-                "resx": 150,
-                "resy": 150,
-                "resz": 150
-            }
-        },
-        "target": {
-            "filename": "benchy.ply",
-            "size": 3.0
-        },
-        "loss": {
-            "type": "threshold",
-            "tl": 0.7,
-            "tu": 0.9
-        },
-        "transmission_only": true,
-        "regular_sampling": true,
-        "filter_radon": true,
-        "n_steps": 40,
-        "spp": 1,
-        "spp_ref": 8,
-        "spp_grad": 1 
-    }
-
-
-.. raw:: html
-
-   </details>
-
-
-
-.. image:: resources/performance/histogram_low_spp.png
-  :width: 400
-
-
-.. image:: resources/performance/low_spp.png
-  :width: 200
-
 
 .. _fast_mode:
 
 Fast mode
 ---------
-For the most common setup, there is a specialized implementation which is around 10x faster. It has to be enabled explicitly:
+**When:** collimated projector and no scattering.
 
 .. code-block:: json
 
-    "fast_mode": true
+    "fast_mode": true,
+    "filter_radon": true
 
-This sets ``spp``, ``spp_ref`` and ``spp_grad`` to 1, and enables ``regular_sampling`` and ``transmission_only``. So you do not need to specify any of them.
-We recommend to combine it with ``filter_radon``. For the example above, the optimization takes around 1s instead of 7s, and the full command including the export of all results takes 6s instead of 11s.
-
-.. raw:: html
-
-   <details>
-   <summary><a>Simple example</a></summary>
-
-.. code-block:: json
-
-    {
-        "vial": {
-            "type": "cylindrical",
-            "r_int": 7.5,
-            "r_ext": 8.0,
-            "ior": 1.54,
-            "medium": {
-                "ior": 1.49,
-                "phase": {"type": "rayleigh"},
-                "extinction": 0.1,
-                "albedo": 0.0
-            }
-        },
-        "projector": {
-            "type": "collimated",
-            "n_patterns": 300,
-            "resx": 200,
-            "resy": 200,
-            "pixel_size": 20e-3,
-            "motion": "circular",
-            "distance": 20
-        },
-        "sensor": {
-            "type": "dda",
-            "scalex": 3,
-            "scaley": 3,
-            "scalez": 3,
-            "film": {
-                "type": "vfilm",
-                "resx": 150,
-                "resy": 150,
-                "resz": 150
-            }
-        },
-        "target": {
-            "filename": "benchy.ply",
-            "size": 3.0
-        },
-        "loss": {
-            "type": "threshold",
-            "tl": 0.7,
-            "tu": 0.9
-        },
-        "fast_mode": true,
-        "filter_radon": true,
-        "n_steps": 40
-    }
-
-
-.. raw:: html
-
-   </details>
-
+This is a specialized implementation for the most common setup. It sets ``spp``, ``spp_ref`` and ``spp_grad`` to 1, and enables
+``regular_sampling`` and ``transmission_only``, so you do not need to specify any of them.
 
 .. image:: resources/performance/histogram_fast_mode.png
   :width: 400
 
-
 .. image:: resources/performance/fast_mode.png
   :width: 200
 
+**Requirements**
 
-The fast mode only works if
+.. list-table::
+    :widths: 20 80
+    :header-rows: 1
 
-- the projector is ``collimated``, and its motion is ``circular``.
-- the resin does not scatter, i.e. the ``albedo`` is 0.
-- reflections can be ignored, i.e. ``transmission_only`` is not set to ``false``.
-- the cross section of the vial is the same for all z. That is the case for ``index_matched``, ``cylindrical``, ``double_cylindrical``
-  and ``square``. ``custom`` vials and occlusions are supported if they are extruded along z and transparent.
-- the sensor is of type ``dda``, not surface-aware, and not higher than the vial.
+    * - Part
+      - Supported
+    * - Projector
+      - ``collimated`` with a ``circular`` motion
+    * - Resin
+      - No scattering, i.e. an ``albedo`` of 0
+    * - Vial
+      - ``index_matched``, ``cylindrical``, ``double_cylindrical`` and ``square``. ``custom`` vials and occlusions have to be transparent,
+        with the same cross section for all z.
+    * - Sensor
+      - ``dda``, not surface-aware, and not higher than the vial
+    * - Reflections
+      - Ignored, i.e. ``transmission_only`` must not be ``false``
 
-Otherwise, Dr.TVAM stops with an error which lists everything that is not compatible, for example:
+Otherwise, Dr.TVAM stops with an error which lists everything that is not compatible:
 
 .. code-block:: text
 
@@ -447,116 +206,155 @@ Otherwise, Dr.TVAM stops with an error which lists everything that is not compat
       - a scattering medium, the 'albedo' has to be 0
     Please change these options, or remove 'fast_mode'.
 
-All other options can be used as usual, for example ``filter_radon``, ``filter_corner``, every ``loss`` and ``optimizer``, ``max_pattern_value``,
+All other options work as usual, for example ``filter_radon``, ``filter_corner``, every ``loss`` and ``optimizer``, ``max_pattern_value``,
 ``psf_analysis``, and the forward mode.
 
-How does it work? In this case, a ray never leaves its slice of the volume, and all the rows of a pattern follow the same path. So
-only one row per pattern has to be traced through the vial. If the vial is round, all patterns have the same paths, only rotated.
-Then, a small table is sufficient to find the rays which cross a voxel. For other vials (e.g. ``square``), these rays are stored in a
-sparse matrix which is shared by all slices. The matrix needs up to 2 GB of GPU memory. If it is larger, it is split and calculated
-again for each iteration, which is slower.
+.. _performance_filter_radon:
 
-If you run out of memory, reduce the history of the optimizer, for example with ``"optimizer": {"type": "linear_lbfgs", "m": 2}``.
-Each step of the history (5 by default) stores two additional copies of all patterns.
-
-Reducing sensor resolution
---------------------------
-As a last resort, if your printing quality is expected to be suboptimal anway or your target is very simple, you can also simply reduce the sampling of the object space to a low value.
-For example, setting the sensor resolution to 50x50x50 will further reduce the rendering time to about 0m02s.
-
-.. raw:: html
-
-   <details>
-   <summary><a>Simple example</a></summary>
+Filter Radon
+------------
+**When:** almost always.
 
 .. code-block:: json
 
-    {
-        "vial": {
-            "type": "cylindrical",
-            "r_int": 7.5,
-            "r_ext": 8.0,
-            "ior": 1.54,
-            "medium": {
-                "ior": 1.49,
-                "phase": {"type": "rayleigh"},
-                "extinction": 0.1,
-                "albedo": 0.0
-            }
-        },
-        "projector": {
-            "type": "collimated",
-            "n_patterns": 300,
-            "resx": 200,
-            "resy": 200,
-            "pixel_size": 20e-3,
-            "motion": "circular",
-            "distance": 20
-        },
-        "sensor": {
-            "type": "dda",
-            "scalex": 3,
-            "scaley": 3,
-            "scalez": 3,
-            "film": {
-                "type": "vfilm",
-                "resx": 50,
-                "resy": 50,
-                "resz": 50
-            }
-        },
-        "target": {
-            "filename": "benchy.ply",
-            "size": 3.0
-        },
-        "loss": {
-            "type": "threshold",
-            "tl": 0.7,
-            "tu": 0.9
-        },
-        "transmission_only": true,
-        "regular_sampling": true,
-        "filter_radon": true,
-        "n_steps": 40,
-        "spp": 1,
-        "spp_ref": 8,
-        "spp_grad": 1 
-    }
+    "filter_radon": true
 
+This disables all pixels whose rays never hit the target. The smaller the target compared to the projected image, the larger the speedup:
+if the target is only 3 mm wide but the DMD 20 mm, most of the pixels do not contribute. Often, the speedup is 2-10x.
 
-.. raw:: html
+.. image:: resources/performance/histogram_filter_radon.png
+  :width: 400
 
-   </details>
+.. image:: resources/performance/filter_radon.png
+  :width: 200
 
+.. _performance_transmission_only:
+
+Transmission only
+-----------------
+**When:** reflections are weak, for example in round vials. This is the default.
+
+.. code-block:: json
+
+    "transmission_only": true
+
+Only the light which passes through all surfaces is considered, so fewer rays have to be traced.
+
+.. image:: resources/performance/histogram_transmission.png
+  :width: 400
+
+.. image:: resources/performance/transmission.png
+  :width: 200
+
+.. _performance_spp:
+
+Fewer samples per pixel
+-----------------------
+**When:** no scattering, and no blurred projection (see the :ref:`lens projector <lens_projector>`).
+
+.. code-block:: json
+
+    "spp": 1,
+    "spp_grad": 1,
+    "spp_ref": 8,
+    "regular_sampling": true
+
+The time is proportional to the number of samples per pixel. There are three of them:
+
+- ``spp`` is used for the dose during the optimization,
+- ``spp_grad`` for the gradient,
+- ``spp_ref`` only for the final result. A higher value is a good test whether ``spp`` was sufficient.
+
+``regular_sampling`` starts the ray at the center of each pixel instead of a random position. This avoids noise if ``spp`` is low.
+
+.. image:: resources/performance/histogram_low_spp.png
+  :width: 400
+
+.. image:: resources/performance/low_spp.png
+  :width: 200
+
+Smaller problem size
+--------------------
+If it is still too slow, reduce the size of the problem. In contrast to the previous options, this can reduce the quality, so check the histogram.
+
+.. list-table::
+    :widths: 25 20 55
+    :header-rows: 1
+
+    * - Option
+      - Time
+      - Advice
+    * - ``n_steps``
+      - proportional
+      - Reduce it as long as the histogram is still good.
+    * - ``n_patterns``
+      - proportional
+      - We rarely use more than 600, even for high resolution prints. See :ref:`below <performance_background>` for the theoretical limit.
+    * - ``resx``, ``resy``, ``resz`` of the sensor
+      - roughly proportional to ``resx``
+      - A last resort for simple targets, because fine details are lost.
+
+For example, a sensor with 50 x 50 x 50 voxels reduces the optimization from 6.7 s to 1.5 s, and from 0.9 s to 0.2 s with the fast mode:
 
 .. image:: resources/performance/histogram_low_sensor.png
   :width: 400
 
-
 .. image:: resources/performance/low_sensor.png
   :width: 200
 
+Out of memory?
+--------------
+The optimizer needs most of the memory, because each step of its history (5 by default) stores two additional copies of all patterns.
+So, reduce the history, and use ``filter_radon`` since disabled pixels are not stored:
 
-Tuning iteration count
------------------------
-You can be also more aggressive in reducing the number of optimization iterations (n_steps). 
-Just choose a value that provides a good trade-off between quality and performance for your specific setup by checking the histogram for different values.
+.. code-block:: json
 
+    "optimizer": {"type": "linear_lbfgs", "m": 2}
 
-Tuning number of angles
-----------------------
-Another parameter to tune is the number of projection angles (``n_patterns``). There is a theoretical lower bound on the number of angles required to reconstruct a target without artifacts which can be derived from Nyquist sampling in CT because of angular rotation (the Crowther criterion). It can be adapted and is given by 
+.. _performance_background:
+
+Background
+----------
+
+Computational cost
+~~~~~~~~~~~~~~~~~~
+Each ray passes roughly :math:`N` voxels. There is at least one ray for each of the :math:`N \times N` pixels, and this is repeated for :math:`N` angles:
 
 .. math::
 
-    N_\text{angles} > \pi \cdot N_{x,s}. 
+   \mathcal{O}(N_x \cdot N_y \cdot \sqrt{N_{s,x} \cdot N_{s,y}}  \cdot N_\text{angles} \cdot \mathrm{spp}) \approx \mathcal{O}(N^4 \cdot \mathrm{spp})
 
-However, in practice, you can often get away with less angles, especially if your target is not very complex. For our prints we rarely use more than 600 angles, even for high resolution prints.
+- :math:`N_x`, :math:`N_y`: number of pixels of the projector
+- :math:`N_{s,x}`, :math:`N_{s,y}`: number of voxels in the plane of the rays. The square root is their average for volumes which are not quadratic.
+- :math:`N_\text{angles}`: number of patterns
+- :math:`\mathrm{spp}`: number of samples per pixel
 
-Radical different approach?
----------------------------
-What about FFT based methods as in CT reconstruction? 
-First, in CT reconstruction, the community uses NFFT methods which provide less speed-up that classical FFT, because the sampling is not uniform in x-y but instead depending on the radius.
-Second, in TVAM, we have a complex light transport with refraction, reflection and potentially scattering. This makes it very hard to use FFT based methods.
-Even absorption makes the light transport non-trivial to model with FFT methods (we are not aware of methods to model the attenuated Radon transform with FFTs).
-Finally, Dr.TVAM is designed to be flexible and extensible, allowing users to easily adapt it to their specific TVAM setups and requirements. This flexibility is not achievable with FFT based methods.
+So a two times better resolution in each dimension takes 16 times longer, and a four times better resolution 256 times.
+
+Number of angles
+~~~~~~~~~~~~~~~~
+There is a theoretical lower bound for the number of angles to reconstruct a target without artifacts. It can be derived from the Nyquist sampling
+in CT (the Crowther criterion) and is given by
+
+.. math::
+
+    N_\text{angles} > \pi \cdot N_{s,x}.
+
+In practice, fewer angles are often sufficient, especially if the target is not very complex.
+
+How does the fast mode work?
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+- **One row is enough.** A ray never leaves its slice of the volume, and all the rows of a pattern follow the same path. So only one row per
+  pattern is traced through the vial, and several slices are processed at once.
+- **Round vials** look the same from all angles. A small table stores which rays are close to each position, and it is reused for all patterns.
+- **Other vials**, e.g. ``square``: the rays which cross a voxel are stored in a sparse matrix, which is shared by all slices. It needs up to
+  2 GB of GPU memory. If it is larger, it is split and calculated again for each iteration, which is slower.
+
+Why not FFTs?
+~~~~~~~~~~~~~
+FFT based methods are common for CT reconstruction, but they do not fit well to TVAM:
+
+- The samples are not on a regular grid. This requires NFFTs, which provide a smaller speedup than classical FFTs.
+- Refraction, reflection and scattering are very hard to describe with FFTs. We are not even aware of such a method for absorption
+  (the attenuated Radon transform).
+- Dr.TVAM is designed to be flexible, and FFTs would restrict it to a few setups.
