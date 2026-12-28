@@ -36,6 +36,11 @@ PACKET_TABLE = 16
 TILE = 32
 # Pixels or rays which are not used
 INVALID = 0xffffffff
+# A ray which is parallel to the grid can be exactly between two voxels. Due to rounding errors, both of them or none could be
+# hit. So if a component of the direction is smaller than `PARALLEL`, it is set to 0, and the ray is moved by `SHIFT` times the
+# size of the grid. This is slightly more than the rounding errors. It has to be the same in all methods.
+PARALLEL = 1e-6
+SHIFT = 4e-6
 # Memory limits in bytes. If the matrix is larger, it is split and calculated again for each rendering.
 MAX_MATRIX_SIZE = 2 * 2**30
 MAX_BLOCK_SIZE = 2**29
@@ -103,6 +108,7 @@ class _Grid:
         self.min, self.voxel_size = mi.ScalarPoint2f(corner), mi.ScalarVector2f(voxel_size)
         self.tiles_x = (self.res.x + 7) // 8
         self.n_tiles = self.tiles_x * ((self.res.y + 3) // 4)
+        self.shift = SHIFT * max(abs(x) for x in (*corner, *_to_list(sensor.bbox.max)[:2]))
         # Including the padding of the tiles
         self.size = self.n_tiles * TILE
 
@@ -279,8 +285,12 @@ class _RayTable:
                 t = u * du + v * dv - start
                 e = p - (v * du - u * dv)
                 dx, dy = c * du - s * dv, s * du + c * dv
-                inv_x = dr.rcp(dr.select(dr.abs(dx) < 1e-7, 1e-7, dx))
-                inv_y = dr.rcp(dr.select(dr.abs(dy) < 1e-7, 1e-7, dy))
+                parallel_x, parallel_y = dr.abs(dx) < PARALLEL, dr.abs(dy) < PARALLEL
+                e -= dr.select(parallel_x, grid.shift * dy, 0.)
+                e += dr.select(parallel_y, grid.shift * dx, 0.)
+                # The large numbers only decide whether the ray hits the voxel
+                inv_x = dr.rcp(dr.select(parallel_x, 1e-10, dx))
+                inv_y = dr.rcp(dr.select(parallel_y, 1e-10, dy))
                 center_x, center_y = e * dy * inv_x, -e * dx * inv_y
                 width_x, width_y = half_x * dr.abs(inv_x), half_y * dr.abs(inv_y)
                 t0 = dr.maximum(t + dr.maximum(center_x - width_x, center_y - width_y), 0.)
@@ -502,7 +512,10 @@ class FastVolumeIntegrator(VolumeIntegrator):
         segment = idx // recorder.n_rays
         ray = idx - segment * recorder.n_rays
 
-        start, end = self._clip(grid, recorder.origin, recorder.direction, recorder.length)
+        parallel = dr.abs(recorder.direction) < PARALLEL
+        direction = mi.Vector2f(dr.select(parallel, 0., recorder.direction))
+        origin = mi.Point2f(recorder.origin + dr.select(parallel, grid.shift, 0.))
+        start, end = self._clip(grid, origin, direction, recorder.length)
         valid = (segment < dr.gather(mi.UInt32, recorder.count, ray)) & (recorder.attenuation > 0) & (start < end)
         if projector.active_size() < n * h * w:
             # Ignore the rays without any active pixel
@@ -523,7 +536,7 @@ class FastVolumeIntegrator(VolumeIntegrator):
         ray_row = dr.select(hit > 0, row, INVALID)
 
         gather = lambda array: dr.gather(type(array), array, selected)
-        paths = _Paths(gather(recorder.origin), gather(recorder.direction), gather(recorder.length),
+        paths = _Paths(gather(origin), gather(direction), gather(recorder.length),
                        gather(recorder.attenuation), dr.gather(mi.UInt32, ray_row, ray), ray // w, ray_row, n_rows)
         dr.eval(paths.arrays(), paths.ray_row)
         return paths
@@ -582,14 +595,15 @@ class FastVolumeIntegrator(VolumeIntegrator):
         voxel = mi.Vector2i(dr.clip(mi.Vector2i((origin + t * direction - grid.min) / grid.voxel_size), 0, size - 1))
         forward = direction > 0
         # Distance to the next grid line is `offset + voxel * slope`. This does not accumulate rounding errors.
-        valid = dr.abs(direction) > 1e-8
+        valid = direction != 0
         inv = dr.rcp(direction)
         slope = dr.select(valid, grid.voxel_size * inv, 0.)
         offset = dr.select(valid, (grid.min + dr.select(forward, grid.voxel_size, 0.) - origin) * inv, dr.inf)
 
         while dr.hint(active, label="March"):
             line = dr.fma(mi.Vector2f(voxel), slope, offset)
-            t_next = dr.minimum(dr.min(line), end)
+            # Never go back due to rounding errors
+            t_next = dr.maximum(dr.minimum(dr.min(line), end), t)
             weight = _absorbed(sigma_t, attenuation, t, t_next)
             state = visit(state, mi.UInt32(voxel.x), mi.UInt32(voxel.y), weight, active)
 

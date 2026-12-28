@@ -117,6 +117,100 @@ def test_ray_on_grid_line(variant):
     assert np.abs(gradient - gradient_ref).max() < 0.01 * gradient_ref.mean()
 
 
+def random_setup(seed, vial, layers):
+    """Random sizes, resolutions, refractive indices, absorption, ... The rays are never exactly on the grid lines."""
+    rng = np.random.default_rng(seed)
+    r = rng.uniform(1.5, 8)
+    medium = {'ior': rng.uniform(1.3, 1.6), 'extinction': 10**rng.uniform(-2, 0.3), 'albedo': 0.}
+    wall, ior = rng.uniform(1.03, 1.3), rng.uniform(1.3, 1.9, 3)
+    vial = {
+        'index_matched': {'r': r},
+        'cylindrical': {'r_int': r, 'r_ext': r * wall, 'ior': ior[0]},
+        'square': {'w_int': 1.6 * r, 'w_ext': 1.6 * r * wall, 'ior': ior[0]},
+        'double_cylindrical': {'r_ext_outer': r * wall, 'r_int_outer': r, 'r_ext_inner': 0.3 * r, 'r_int_inner': 0.22 * r,
+                               'ior_outer': ior[0], 'ior_inner': ior[1], 'ior_inside_inner': ior[2]},
+    }[vial] | {'type': vial, 'medium': medium}
+    size = rng.uniform(0.8, 2.3) * r
+    resx = int(rng.integers(5, 90))
+    projector = {'n_patterns': int(rng.integers(1, 40)), 'resx': resx, 'resy': layers, 'clockwise': bool(rng.integers(2)),
+                 'pixel_size': size * rng.uniform(0.8, 1.4) / resx}
+    to_world = mi.ScalarTransform4f().translate([*rng.uniform(0.01, 0.1, 2) * r, 0]).scale(
+        [size, size * rng.uniform(0.6, 1.2), projector['pixel_size'] * layers * rng.uniform(0.9, 1.1)])
+    film = {'resx': int(rng.integers(3, 60)), 'resy': int(rng.integers(3, 60)), 'resz': layers}
+    return build_scene(vial, projector, {'to_world': to_world}, film)
+
+
+def fast_methods(monkeypatch):
+    """Yield all ways to calculate the primal pass: table or matrix, in one piece or in blocks"""
+    for table in (True, False):
+        for blocks in (False, True):
+            with monkeypatch.context() as patch:
+                if not table:
+                    patch.setattr(fast._RayTable, 'create', staticmethod(lambda *args: None))
+                if blocks:
+                    patch.setattr(fast, 'MAX_MATRIX_SIZE', 0)
+                    patch.setattr(fast, 'MAX_BLOCK_SIZE', 20_000)
+                yield f"{table=} {blocks=}", load_integrators()[0]
+
+
+def assert_all_methods_same(scene, monkeypatch, tol):
+    data = random_array(scene.emitters()[0].active_size())
+    weights = random_array((*reversed(scene.sensors()[0].resolution()), 1), seed=1)
+    dose_ref, gradient_ref = dose_and_gradient(scene, load_integrators()[1], data, weights)
+    assert np.linalg.norm(dose_ref) > 0
+    for name, integrator in fast_methods(monkeypatch):
+        dose, gradient = dose_and_gradient(scene, integrator, data, weights)
+        assert np.linalg.norm(dose - dose_ref) < tol * np.linalg.norm(dose_ref), name
+        assert np.linalg.norm(gradient - gradient_ref) < tol * np.linalg.norm(gradient_ref), name
+        assert np.isclose(np.vdot(dose.astype(np.float64), weights), np.vdot(data.astype(np.float64), gradient), rtol=1e-5), name
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+@pytest.mark.parametrize("vial", ['index_matched', 'cylindrical', 'square', 'double_cylindrical'])
+@pytest.mark.parametrize("layers, seed", [(1, seed) for seed in range(5)] + [(2, 10), (3, 12), (9, 14)])
+def test_random_setups(variant, vial, layers, seed, monkeypatch):
+    mi.set_variant(variant)
+    assert_all_methods_same(random_setup(seed, vial, layers), monkeypatch, tol=1e-3)
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+@pytest.mark.parametrize("vial", ['index_matched', 'square'])
+@pytest.mark.parametrize("layers", [1, 3])
+def test_rays_between_voxels(variant, vial, layers, monkeypatch):
+    mi.set_variant(variant)
+    # All rays are exactly between two voxels. Each ray has to choose one of them, but not both or none.
+    projector = {'n_patterns': 4, 'resx': 21, 'resy': layers, 'pixel_size': 0.25}
+    scene = build_scene(VIALS[vial], projector, {'to_world': mi.ScalarTransform4f().scale([8., 8., 0.25 * layers])},
+                        {'resx': 32, 'resy': 32, 'resz': layers})
+    data = random_array(scene.emitters()[0].active_size())
+    weights = random_array((layers, 32, 32, 1), seed=1)
+    results = []
+    for name, integrator in fast_methods(monkeypatch):
+        dose, gradient = dose_and_gradient(scene, integrator, data, weights)
+        assert np.isclose(np.vdot(dose.astype(np.float64), weights), np.vdot(data.astype(np.float64), gradient), rtol=1e-5), name
+        results.append(dose)
+    dose_ref = dose_and_gradient(scene, load_integrators()[1], data, weights)[0]
+    for dose in results:
+        assert np.allclose(dose.sum(axis=(1, 2)), dose_ref.sum(axis=(1, 2)), rtol=1e-4)
+        assert np.linalg.norm(dose - results[0]) < 1e-3 * np.linalg.norm(results[0])
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+def test_almost_parallel_ray(variant, monkeypatch):
+    mi.set_variant(variant)
+    # A component of the direction of one ray is ~1e-8 instead of 0 due to rounding errors. The dose of this ray was 1e8 times
+    # too large, because the distance to the next voxel has no correct digits.
+    vial = {'type': 'double_cylindrical', 'r_ext_outer': 5.50476240737147, 'r_int_outer': 4.786749919453452,
+            'r_ext_inner': 1.4360249758360357, 'r_int_inner': 1.0530849822797594, 'ior_outer': 1.4232740194744196,
+            'ior_inner': 1.4899821934790773, 'ior_inside_inner': 1.3250885127044496,
+            'medium': {'ior': 1.4239960479264153, 'extinction': 1.764500684491914, 'albedo': 0.0}}
+    projector = {'n_patterns': 36, 'resx': 71, 'resy': 1, 'pixel_size': 0.11142246892062456}
+    sensor = {'to_world': mi.ScalarTransform4f().scale([6.341007232666016, 5.587245941162109, 0.10946325212717056])}
+    scene = build_scene(vial, projector, sensor, {'resx': 40, 'resy': 27, 'resz': 1})
+    # The central ray is almost on a grid line, so the general integrator can choose the other voxel
+    assert_all_methods_same(scene, monkeypatch, tol=0.05)
+
+
 @pytest.mark.parametrize("variant", VARIANTS)
 def test_active_pixels(variant):
     mi.set_variant(variant)
