@@ -154,7 +154,7 @@ See :ref:`references` for all publications with Dr.TVAM, and the repositories wi
 .. toctree::
     :maxdepth: 1
     :hidden:
-    :numbered: 2
+    :numbered: 3
     :caption: 1. Getting started
 
     hello_print
@@ -166,7 +166,7 @@ See :ref:`references` for all publications with Dr.TVAM, and the repositories wi
 .. toctree::
     :maxdepth: 1
     :hidden:
-    :numbered: 2
+    :numbered: 3
     :caption: 2. Guides
 
     tutorials

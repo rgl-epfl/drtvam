@@ -142,6 +142,9 @@ supported:
 Index-matched vial (``index_matched``)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+.. image:: ../resources/vials/index_matched.png
+  :width: 420
+
 This container implements an idealized version of a printing setup with a
 cylindrical vial immersed in an index-matching bath. In that case, all
 reflections and refractions at the interfaces are ignored, as if the vial was a
@@ -176,10 +179,13 @@ the following parameters:
     * - ``ior_surrounding``
       - ``float``
       - 1.0 (air)
-      - The refractive index of the surrounding medium.
+      - The refractive index around the vial. It has no influence for this vial, because there is no refraction.
 
 Cylindrical vial (``cylindrical``)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+.. image:: ../resources/vials/cylindrical.png
+  :width: 420
 
 This container implements a cylindrical vial, with no index-matching bath. The
 system correctly accounts for the attenuation and change of direction at the
@@ -223,10 +229,13 @@ dielectric interfaces. It takes the following parameters:
     * - ``ior_surrounding``
       - ``float``
       - 1.0 (air)
-      - The refractive index of the surrounding medium.
+      - The refractive index around the vial. Usually it is 1, but not necessarily, for example 1.33 if the vial is in water.
 
 Square vial (``square``)
 ^^^^^^^^^^^^^^^^^^^^^^^^
+
+.. image:: ../resources/vials/square.png
+  :width: 420
 
 This container implements a vial with a square cross-section, like a
 spectroscopy cuvette. It takes the following parameters:
@@ -269,13 +278,16 @@ spectroscopy cuvette. It takes the following parameters:
     * - ``ior_surrounding``
       - ``float``
       - 1.0 (air)
-      - The refractive index of the surrounding medium.
+      - The refractive index around the vial. Usually it is 1, but not necessarily, for example 1.33 if the vial is in water.
 
 
 
 
 Double Cylindrical vial (``double_cylindrical``)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+.. image:: ../resources/vials/double_cylindrical.png
+  :width: 560
 
 This container implements a cylindrical vial (outer vial) which contains the medium, with no index-matching bath. 
 Inside that medium is a smaller cylinder (inner vial) placed which itself is filled with another medium.
@@ -340,7 +352,7 @@ dielectric interfaces. It takes the following parameters:
     * - ``ior_surrounding``
       - ``float``
       - 1.0 (air)
-      - The refractive index of the surrounding medium.
+      - The refractive index around the vial. Usually it is 1, but not necessarily, for example 1.33 if the vial is in water.
 
 
 .. note::
@@ -350,6 +362,9 @@ dielectric interfaces. It takes the following parameters:
 
 Custom vial (``custom``)
 ^^^^^^^^^^^^^^^^^^^^^^^^
+
+.. image:: ../resources/vials/custom.png
+  :width: 480
 
 This container implements a custom shaped vial which
 is specified with two mesh files which define the interior and exterior.
@@ -389,7 +404,7 @@ the axis of rotation is the z-axis.
     * - ``ior_surrounding``
       - ``float``
       - 1.0 (air)
-      - The refractive index of the surrounding medium.
+      - The refractive index around the vial. Usually it is 1, but not necessarily, for example 1.33 if the vial is in water.
 
 
 

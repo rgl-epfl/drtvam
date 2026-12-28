@@ -148,70 +148,295 @@ The object, in the section ``target``.
 
 Vial and resin
 --------------
-The container, in the section ``vial``. All types are described in :doc:`plugin_reference/container`.
+The container, in the section ``vial``. Choose the ``type`` of your vial:
 
 .. list-table::
-    :widths: 22 14 18 46
+    :widths: 32 68
+    :header-rows: 1
+
+    * - ``type``
+      - Vial
+    * - :ref:`cylindrical <config_vial_cylindrical>` (default)
+      - Round vial
+    * - :ref:`square <config_vial_square>`
+      - Cuvette
+    * - :ref:`double_cylindrical <config_vial_double>`
+      - The resin is between two round vials
+    * - :ref:`custom <config_vial_custom>`
+      - Any other shape, from two meshes
+    * - :ref:`index_matched <config_vial_index_matched>`
+      - Idealized round vial without any refraction
+
+.. image:: resources/vials/side.png
+  :width: 330
+
+The z-axis is the axis of rotation, and (0, 0, 0) is the center of the vial. By default, the target is there. The other figures show the vial from the top. See
+:doc:`plugin_reference/container` for the Python classes.
+
+.. _config_vial_cylindrical:
+
+Round vial: cylindrical
+~~~~~~~~~~~~~~~~~~~~~~~
+The default, so ``type`` is optional.
+
+.. image:: resources/vials/cylindrical.png
+  :width: 420
+
+.. code-block:: json
+
+    "vial": {
+        "type": "cylindrical",
+        "r_int": 7,
+        "r_ext": 8,
+        "ior": 1.5,
+        "ior_surrounding": 1.0,
+        "medium": {"ior": 1.4849, "extinction": 0.054}
+    }
+
+.. list-table::
+    :widths: 24 12 18 46
     :header-rows: 1
 
     * - Key
       - Type
       - Default
       - Description
-    * - ``type``
-      - text
-      - ``"cylindrical"``
-      - ``cylindrical``, ``index_matched``, ``square``, ``double_cylindrical`` or ``custom``.
-    * - ``r_int``, ``r_ext``
+    * - ``r_int``
       - length
       - **required**
-      - ``cylindrical``: inner and outer radius.
-    * - ``r``
+      - Inner radius, i.e. the radius of the resin
+    * - ``r_ext``
       - length
       - **required**
-      - ``index_matched``: radius of the resin.
-    * - ``w_int``, ``w_ext``
-      - length
-      - **required**
-      - ``square``: inner and outer width.
-    * - ``r_int_outer``, ``r_ext_outer``, ``r_int_inner``, ``r_ext_inner``
-      - length
-      - **required**
-      - ``double_cylindrical``: inner and outer radius of the outer vial, and of the inner vial.
-    * - ``ior_inside_inner``
-      - number
-      - **required**
-      - ``double_cylindrical``: refractive index inside of the inner vial.
-    * - ``filename_vial_outer``, ``filename_vial_inner``
-      - text
-      - **required**
-      - ``custom``: ``.ply`` meshes of the outer and of the inner surface. They are not scaled or moved.
-    * - ``ior``
-      - number
-      - 1.5 (glass)
-      - Refractive index of the vial itself, e.g. glass (``cylindrical``, ``square`` and ``custom``). The resin has its own ``medium.ior``. See :ref:`recipe_vial_ior`.
-    * - ``ior_outer``, ``ior_inner``
-      - number
-      - 1.5 (glass)
-      - ``double_cylindrical``: refractive indices of the outer and the inner vial.
-    * - ``ior_surrounding``
-      - number
-      - 1.0 (air)
-      - Refractive index around the vial, for example of an index matching bath.
-    * - ``height``
-      - length
-      - 40, ``square``: 100
-      - Height of the vial, centered at z = 0. Not for ``custom``.
+      - Outer radius, i.e. including the wall
     * - ``medium``
       - section
       - **required**
-      - The resin, see below.
-    * - ``occlusions``
-      - list
-      - none
-      - Objects in the resin, see below.
+      - The :ref:`resin <config_resin>`
+    * - ``ior``
+      - number
+      - 1.5 (glass)
+      - Refractive index of the wall. Not to be confused with ``medium.ior`` of the resin. See :ref:`recipe_vial_ior`.
+    * - ``ior_surrounding``
+      - number
+      - 1.0 (air)
+      - Refractive index around the vial. Usually it is 1, but not necessarily: use the value of the liquid if the vial is in a bath, for example 1.33 for water.
+    * - ``height``
+      - length
+      - 40
+      - Height of the vial, centered at z = 0.
 
-**Resin**, in the section ``vial.medium``:
+.. _config_vial_square:
+
+Cuvette: square
+~~~~~~~~~~~~~~~
+.. image:: resources/vials/square.png
+  :width: 420
+
+.. code-block:: json
+
+    "vial": {
+        "type": "square",
+        "w_int": 10,
+        "w_ext": 12,
+        "ior": 1.5,
+        "ior_surrounding": 1.0,
+        "medium": {"ior": 1.4849, "extinction": 0.054}
+    }
+
+.. list-table::
+    :widths: 24 12 18 46
+    :header-rows: 1
+
+    * - Key
+      - Type
+      - Default
+      - Description
+    * - ``w_int``
+      - length
+      - **required**
+      - Inner width. This is the full width, and not half of it like a radius.
+    * - ``w_ext``
+      - length
+      - **required**
+      - Outer width, i.e. including both walls
+    * - ``medium``
+      - section
+      - **required**
+      - The :ref:`resin <config_resin>`
+    * - ``ior``
+      - number
+      - 1.5 (glass)
+      - Refractive index of the wall. Not to be confused with ``medium.ior`` of the resin. See :ref:`recipe_vial_ior`.
+    * - ``ior_surrounding``
+      - number
+      - 1.0 (air)
+      - Refractive index around the vial. Usually it is 1, but not necessarily: use the value of the liquid if the vial is in a bath, for example 1.33 for water.
+    * - ``height``
+      - length
+      - 100
+      - Height of the vial, centered at z = 0. The resin fills 90% of it.
+
+Real cuvettes have round corners. Use :ref:`filter_corner <config_filter_corner>` to avoid light through them.
+
+.. _config_vial_double:
+
+Two round vials: double_cylindrical
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+The resin is between an outer and an inner vial. The inner vial contains something else, for example air or water.
+
+.. image:: resources/vials/double_cylindrical.png
+  :width: 560
+
+.. code-block:: json
+
+    "vial": {
+        "type": "double_cylindrical",
+        "r_int_outer": 7,
+        "r_ext_outer": 8,
+        "r_int_inner": 2,
+        "r_ext_inner": 3,
+        "ior_inside_inner": 1.33,
+        "ior_outer": 1.5,
+        "ior_inner": 1.5,
+        "ior_surrounding": 1.0,
+        "medium": {"ior": 1.4849, "extinction": 0.054}
+    }
+
+.. list-table::
+    :widths: 24 12 18 46
+    :header-rows: 1
+
+    * - Key
+      - Type
+      - Default
+      - Description
+    * - ``r_int_outer``, ``r_ext_outer``
+      - length
+      - **required**
+      - Inner and outer radius of the outer vial
+    * - ``r_int_inner``, ``r_ext_inner``
+      - length
+      - **required**
+      - Inner and outer radius of the inner vial
+    * - ``ior_inside_inner``
+      - number
+      - **required**
+      - Refractive index of the content of the inner vial, for example 1.33 for water or 1 for air
+    * - ``medium``
+      - section
+      - **required**
+      - The :ref:`resin <config_resin>`
+    * - ``ior_outer``, ``ior_inner``
+      - number
+      - 1.5 (glass)
+      - Refractive index of the wall of the outer and of the inner vial
+    * - ``ior_surrounding``
+      - number
+      - 1.0 (air)
+      - Refractive index around the vial. Usually it is 1, but not necessarily: use the value of the liquid if the vial is in a bath, for example 1.33 for water.
+    * - ``height``
+      - length
+      - 40
+      - Height of the vial, centered at z = 0.
+
+.. _config_vial_custom:
+
+Any other shape: custom
+~~~~~~~~~~~~~~~~~~~~~~~
+Two meshes describe the outer and the inner surface.
+
+.. image:: resources/vials/custom.png
+  :width: 480
+
+.. code-block:: json
+
+    "vial": {
+        "type": "custom",
+        "filename_vial_outer": "outer.ply",
+        "filename_vial_inner": "inner.ply",
+        "ior": 1.5,
+        "ior_surrounding": 1.0,
+        "medium": {"ior": 1.4849, "extinction": 0.054}
+    }
+
+.. list-table::
+    :widths: 24 12 18 46
+    :header-rows: 1
+
+    * - Key
+      - Type
+      - Default
+      - Description
+    * - ``filename_vial_outer``
+      - text
+      - **required**
+      - ``.ply`` mesh of the outer surface of the wall
+    * - ``filename_vial_inner``
+      - text
+      - **required**
+      - ``.ply`` mesh of the inner surface of the wall, i.e. of the resin
+    * - ``medium``
+      - section
+      - **required**
+      - The :ref:`resin <config_resin>`
+    * - ``ior``
+      - number
+      - 1.5 (glass)
+      - Refractive index of the wall. Not to be confused with ``medium.ior`` of the resin. See :ref:`recipe_vial_ior`.
+    * - ``ior_surrounding``
+      - number
+      - 1.0 (air)
+      - Refractive index around the vial. Usually it is 1, but not necessarily: use the value of the liquid if the vial is in a bath, for example 1.33 for water.
+
+The meshes are not scaled or moved, so z has to be the axis of rotation. The normals of both meshes have to point outwards.
+
+.. _config_vial_index_matched:
+
+Without refraction: index_matched
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+An idealized round vial in a perfect index matching bath. The light passes the surface without refraction and reflection.
+
+.. image:: resources/vials/index_matched.png
+  :width: 420
+
+.. code-block:: json
+
+    "vial": {
+        "type": "index_matched",
+        "r": 7,
+        "medium": {"extinction": 0.054}
+    }
+
+.. list-table::
+    :widths: 24 12 18 46
+    :header-rows: 1
+
+    * - Key
+      - Type
+      - Default
+      - Description
+    * - ``r``
+      - length
+      - **required**
+      - Radius of the resin
+    * - ``medium``
+      - section
+      - **required**
+      - The :ref:`resin <config_resin>`. ``medium.ior`` is optional and has no influence.
+    * - ``height``
+      - length
+      - 40
+      - Height of the vial, centered at z = 0.
+
+There is no refraction, so ``ior`` and ``ior_surrounding`` have no influence. A real bath is never perfect. For a real print, it is more accurate to use
+:ref:`cylindrical <config_vial_cylindrical>` with the refractive index of the bath as ``ior_surrounding``.
+
+.. _config_resin:
+
+Resin: medium
+~~~~~~~~~~~~~
+In the section ``vial.medium``, the same for all types of vials:
 
 .. list-table::
     :widths: 22 14 18 46
@@ -238,7 +463,11 @@ The container, in the section ``vial``. All types are described in :doc:`plugin_
       - none
       - Angular distribution of the scattered light, for example ``{"type": "hg", "g": 0.9}``. **Required if** ``albedo`` **is larger than 0.**
 
-**Objects in the resin**: ``vial.occlusions`` is a list, and each entry has these options:
+.. _config_occlusions:
+
+Objects in the resin: occlusions
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+``vial.occlusions`` is a list for all types of vials. It is empty by default. Each entry has these options:
 
 .. list-table::
     :widths: 22 14 18 46
