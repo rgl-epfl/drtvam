@@ -92,23 +92,23 @@ Or on an Apple Silicon GPU, or on the CPU (not recommended):
     drtvam --backend=metal config.json
     drtvam --backend=llvm config.json
 
-On an NVIDIA RTX 3060, it takes about 6 seconds. The first run is slower, because the code for the GPU has to be compiled:
+On an NVIDIA RTX 3060, it takes about 5 seconds. The first run is slower, because the code for the GPU has to be compiled:
 
 .. code-block:: none
 
     Automatic size of 'sensor': 114 x 176 x 220 voxels, 2.28 x 3.52 x 4.4
     Using the fast mode.
     Searching the pixels which see the target ...
-    10.2 of 64 million pixels see the target (16%).
+    10.2 of 64 million pixels see the target (16%). All others are disabled (filter_radon).
     Optimizing patterns...
-    100%|██████████████████████████████| 25/25 [00:02<00:00,  8.91it/s, loss=[0.44885176]]
+    100%|██████████████████████████████| 25/25 [00:01<00:00, 16.98it/s, loss=[0.73702455]]
     Rendering final state...
-    Pattern efficiency ρ: 4.76% (only the pixels which see the target)
-    Total efficiency η:   0.76% (all pixels of the DMD)
+    Pattern efficiency ρ: 4.81% (only the pixels which see the target)
+    Total efficiency η:   0.77% (all pixels of the DMD)
     Finding threshold for best IoU ...
     100%|██████████████████████████████| 100/100 [00:00<00:00, 626.08it/s]
     Best IoU: 1.0000
-    Best threshold: 0.827273
+    Best threshold: 0.840404
     Saving files...
     100%|██████████████████████████████| 406/406 [00:00<00:00, 1251.48it/s]
     All files have been written to /home/user/first_print
@@ -127,7 +127,7 @@ Open ``histogram.png``. It shows how many voxels receive which dose, inside of t
 .. image:: resources/hello_histogram.png
   :width: 600
 
-If the resin becomes solid at a dose between 0.83 and 0.92, exactly the voxels of the object are printed. This works well for acrylates, for example. The IoU of 1 is the
+If the resin becomes solid at a dose between 0.84 and 0.92, exactly the voxels of the object are printed. This works well for acrylates, for example. The IoU of 1 is the
 same information in one number.
 
 Next, look at the dose in 3D. We recommend the viewer `tev <https://github.com/Tom94/tev/>`_ for all ``.exr`` files. This is ``final.exr``. Each small square is one

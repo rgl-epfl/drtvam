@@ -13,8 +13,12 @@
   <a href="https://rgl-ci.epfl.ch/viewType.html?buildTypeId=DrTVAM_LinuxAmd64gcc9&guest=1"><img src="https://rgl-ci.epfl.ch/app/rest/builds/buildType(id:DrTVAM_LinuxAmd64gcc9)/statusIcon.svg" alt="CI status"></a>
 </p>
 
-Dr.TVAM calculates the light patterns for tomographic volumetric additive manufacturing (TVAM): 3D printing in a rotating vial, in under a minute.
-It simulates the light with the [Mitsuba renderer](https://www.mitsuba-renderer.org/) and optimizes the patterns on the GPU with differentiable rendering.
+Dr.TVAM calculates the light patterns for [Tomographic Volumetric Additive Manufacturing (TVAM)](https://www.youtube.com/watch?v=w6weg4noMIY): 3D printing in a rotating vial, in under a minute.
+It simulates the physical light transport with the [Mitsuba renderer](https://www.mitsuba-renderer.org/) and optimizes the patterns on the GPU with differentiable rendering.
+
+**To our knowledge, Dr.TVAM is currently the [fastest](#speed) and most [feature-rich](#what-it-can-do) framework for TVAM.**
+If you miss a feature, or if another implementation is faster, please [open an issue](https://github.com/rgl-epfl/drtvam/issues/new).
+
 It is free, but **strictly for [academic, non-commercial use](#license)**.
 
 > **Online workshop in spring 2027:** after the first one in 2026, there will be another one. [Sign up here](https://forms.office.com/e/3E0SeYUR1X?origin=lprLink) to receive the details.
@@ -44,7 +48,7 @@ drtvam config.json
 ```
 
 Everything else has a default, for example the refractive index of the vial (`"ior": 1.5` in `"vial"`, for glass).
-This takes about 6 s on an NVIDIA RTX 3060. The results are in the same folder:
+This takes about 5 s on an NVIDIA RTX 3060. The results are in the same folder:
 
 | File | Content |
 | --- | --- |
@@ -82,12 +86,20 @@ pip install git+https://github.com/rgl-epfl/drtvam
 
 ## Speed
 
-A benchy with 400 x 400 x 400 voxels, 400 patterns with 400 x 400 pixels, and 40 steps on an NVIDIA RTX 3060 (2020, 12 GB):
+A benchy with 400 x 400 x 400 voxels, 400 patterns with 400 x 400 pixels, and 40 iterations on an NVIDIA RTX 3060 (2020, 12 GB):
 
-| Vial | Dr.TVAM 0.9.0 | Fast mode (0.10.0) |
-| --- | --- | --- |
-| Cylindrical | 174 s | **16 s** |
-| Index matched | 185 s | **12 s** |
+| Software | Index matched vial | Glass vial with refraction | Full command |
+| --- | --- | --- | --- |
+| **Dr.TVAM 0.10** (fast mode) | **13 s** | **17 s** | **19 s / 24 s** |
+| [SwissVAMyKnife.jl](https://github.com/EPFL-LAPD/SwissVAMyKnife.jl) 0.3 (Julia) | 13 s | 21 s | 28 s / 36 s |
+| Dr.TVAM 0.9 | 185 s | 174 s | |
+| [VAMToolbox](https://github.com/computed-axial-lithography/VAMToolbox) 3.0 (Python, with ASTRA on the GPU) | 194 s, without absorption | | |
+
+**The fast mode is as fast as the common GPU packages for the Radon transform** (ASTRA, torch-radon, TIGRE), although they use a simplified physical model with straight rays and without absorption.
+One simulation of the dose (500 angles, 512 x 512 x 100 voxels) takes 73 ms, and 92 ms with the refraction of a glass vial. The backprojection of the other packages takes 63 to 70 ms.
+See the [benchmark](https://drtvam.readthedocs.io/en/latest/performance_tips.html#comparison-with-other-software) for all numbers.
+
+So we expect that most other implementations in Python or MATLAB are significantly slower, often 10x, and even 100x if they run on the CPU.
 
 See the [performance tips](https://drtvam.readthedocs.io/en/latest/performance_tips.html) for your setup.
 
@@ -113,9 +125,12 @@ Setup: a benchy with a size of 10 mm, pixel size of 25 µm, 400 x 400 pixels on 
 
 </details>
 
-## Teaser video
+## Videos
 
 <a href="https://www.youtube.com/watch?v=w6weg4noMIY"><img src="https://raw.githubusercontent.com/rgl-epfl/drtvam/main/docs/src/resources/video_teaser.png" alt="Teaser video on YouTube" width="400"></a>
+
+- [Inverse Rendering for Tomographic Volumetric Additive Manufacturing](https://www.youtube.com/watch?v=w6weg4noMIY) (SIGGRAPH Asia 2024)
+- Overprinting of a perfusion system with a [straight](https://www.youtube.com/watch?v=hcGiqgsrHJw), a [helical](https://www.youtube.com/watch?v=hzufPDL6bAw) and [branched channels](https://www.youtube.com/watch?v=ePuIFgeUbNk)
 
 ## Help and documentation
 

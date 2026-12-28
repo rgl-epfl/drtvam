@@ -373,7 +373,7 @@ def fast_mode_issues(scene: mi.Scene, sensor: mi.Sensor, integrator: VolumeInteg
             # It has no influence on the light
             continue
         if mi.has_flag(shape.bsdf().flags(), mi.BSDFFlags.Smooth):
-            issues.append(f"the material of '{shape.id()}', it has to be clear or index matched")
+            issues.append(f"the material of '{shape.id()}', it has to be transparent (the fast mode does not calculate shadows)")
             continue
 
         if shape.shape_type() == mi.ShapeType.Cylinder.value:
@@ -383,7 +383,7 @@ def fast_mode_issues(scene: mi.Scene, sensor: mi.Sensor, integrator: VolumeInteg
         else:
             extruded = shape.is_mesh() and _is_extruded(shape)
         if not extruded:
-            issues.append(f"the shape of '{shape.id()}', its cross section has to be the same for all z")
+            issues.append(f"the shape of '{shape.id()}', its cross section has to be the same for all z (e.g. a vertical cylinder, but not a sphere)")
         elif is_dda and (_to_list(shape.bbox().min)[2] > grid.zmin or _to_list(shape.bbox().max)[2] < grid.zmax):
             lower.append(f"'{shape.id()}'")
     if lower:

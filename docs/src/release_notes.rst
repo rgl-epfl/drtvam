@@ -32,6 +32,9 @@ Dr. TVAM 0.10.0
       * - ``n_steps``
         - 40
         - 25
+      * - ``filter_radon``
+        - ``false``
+        - ``true`` with the fast mode, except for existing patterns. Otherwise ``false``
       * - ``projector.n_patterns``
         - 1000
         - 400
@@ -61,6 +64,9 @@ Dr. TVAM 0.10.0
 - ``filter_corner.dist`` is half of ``w_ext`` by default for square vials.
 - The documentation explains ``spp``, ``spp_grad`` and ``spp_ref``. Usually, only ``spp`` is needed, see :ref:`config_spp`.
 - ``filter_radon`` is much faster with the fast mode, needs less memory, and prints how many pixels are active. The pixels are determined from the voxels of the target instead of its mesh.
+- Add a :ref:`comparison with other software <performance_comparison>`.
+- Warnings are yellow and red in the terminal. Set the environment variable ``NO_COLOR=1`` to disable the colors.
+- The warning about a projector which is not wide enough is exact for all vials now, because it uses the pixels which see the target. It contains the number of affected patterns.
 - Warn about options which do not exist, and suggest the right name. Before, most typing errors were ignored without a message.
 - Warn if an optimization probably needs more than 8 GB of memory.
 - Fix a crash at the end of an optimization, if the ``fov`` of a ``lens`` projector is specified instead of ``pixel_size``.

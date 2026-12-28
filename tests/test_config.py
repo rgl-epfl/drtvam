@@ -229,6 +229,35 @@ def test_efficiencies(options, tmp_path, capsys):
     assert "Pattern efficiency ρ" in text and "Total efficiency η" in text and "All others are disabled" in text
 
 
+@pytest.mark.parametrize("changes, expected", [
+    ({}, True),
+    ({'filter_radon': None}, True),
+    ({'filter_radon': False}, False),
+    ({'fast_mode': False, 'spp': 1}, False),
+    ({'fast_mode': False, 'spp': 1, 'filter_radon': True}, True),
+])
+def test_filter_radon(changes, expected, tmp_path, capsys):
+    """It is the default with the fast mode"""
+    config = MINIMAL | {'projector': {'pixel_size': 0.05} | SMALL, 'output': str(tmp_path), 'n_steps': 1}
+    optimize(config | changes)
+    assert ("All others are disabled" in capsys.readouterr().out) == expected
+
+
+def test_filter_radon_existing_patterns(tmp_path, capsys):
+    """The light of existing patterns is not removed"""
+    config = MINIMAL | {'projector': {'pixel_size': 0.05} | SMALL, 'output': str(tmp_path), 'n_steps': 1}
+    patterns = np.ones((SMALL['n_patterns'], SMALL['resy'], SMALL['resx']), dtype=np.float32)
+    default, unfiltered, filtered = [np.array(optimize(config | changes, patterns_fwd=patterns))
+                                     for changes in ({}, {'filter_radon': False}, {'filter_radon': True})]
+    assert np.allclose(default, unfiltered, rtol=1e-4) and np.sum(filtered) < 0.95 * np.sum(default)
+
+    capsys.readouterr()
+    np.savez(tmp_path / 'start.npz', patterns=patterns)
+    optimize(config | {'projector': {'pixel_size': 0.05, 'patterns': str(tmp_path / 'start.npz')}, 'n_steps': 0})
+    assert np.array_equal(np.load(tmp_path / 'patterns.npz')['patterns'], patterns)
+    assert "All others are disabled" not in capsys.readouterr().out
+
+
 def test_filter_corner():
     square = {'vial': {'type': 'square', 'w_int': 14, 'w_ext': 16, 'medium': MEDIUM}}
     assert complete_config(MINIMAL | square | {'filter_corner': {'radius': 0.2}})['filter_corner'] == {'dist': 8, 'radius': 0.2}
@@ -363,6 +392,7 @@ def test_memory():
     assert check_memory(400 * 400 * 400, 200**3) is None
     assert "GB" in check_memory(400 * 1024 * 768, 200**3)
     assert "GB" in check_memory(1, 1000**3)
+    assert "'filter_radon' = true" in check_memory(200e6, 200**3) and "filter_radon" not in check_memory(200e6, 200**3, filter_radon=True)
     # A shorter history helps
     assert check_memory(200e6, 200**3) is not None
     assert check_memory(200e6, 200**3, {'type': 'linear_lbfgs', 'm': 1}) is None

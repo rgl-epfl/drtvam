@@ -735,7 +735,7 @@ Options of all projectors
       - text
       - all pixels are 0
       - Start the optimization with these patterns: a ``.npz`` or ``.npy`` file, or a folder with ``.exr`` files. ``n_patterns``, ``resx``, ``resy`` and the
-        crop are ignored. Do not combine it with ``filter_radon`` or ``filter_corner``, because both reset the patterns to 0.
+        crop are ignored. Do not combine it with ``filter_corner`` or ``"filter_radon": true``, because both reset the patterns to 0.
     * - ``filter_nonzero``
       - bool
       - ``false``
@@ -926,9 +926,9 @@ These are not in a section, but at the top level of the file.
         never use it.
     * - ``filter_radon``
       - bool
-      - ``false``
-      - Disable all pixels whose rays never hit the target. **Recommended for large prints**, because it needs less time and memory. See
-        :ref:`performance_filter_radon`.
+      - fast mode: ``true``, otherwise ``false``
+      - Disable all pixels whose rays never hit the target. It needs less time and memory, so it is also recommended without the fast mode. By default, it is not used together with
+        ``projector.patterns`` and ``--forward_mode``. See :ref:`performance_filter_radon`.
     * - ``spp_filter_radon``
       - int
       - 4
@@ -1139,7 +1139,7 @@ If you do not specify ``spp`` and the fast mode is not used, it is 4.
 
 Complete example
 ----------------
-This is the minimal configuration with all common options written out. All values are the defaults, except for ``filter_radon``, so the result is practically the same.
+This is the minimal configuration with all common options written out. All values are the defaults, so the result is the same.
 
 .. code-block:: json
 

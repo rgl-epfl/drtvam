@@ -11,6 +11,7 @@ import drjit as dr
 import mitsuba as mi
 import numpy as np
 
+from drtvam.messages import warn
 from drtvam.options import unknown_options
 
 # The sensor is larger than the target by this factor, if it is not specified
@@ -56,7 +57,7 @@ def complete_config(config):
     # A missing value can be a typing error, so the error also contains the unknown options
     _check_required(config, unknown)
     for message in unknown:
-        print(f"Warning: {message}")
+        warn(message)
 
     vial, projector = config['vial'], config['projector']
     if vial['type'] in ('cylindrical', 'square', 'custom'):
