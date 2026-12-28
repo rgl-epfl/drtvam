@@ -456,10 +456,13 @@ def test_config(tmp_path, capsys, monkeypatch):
     monkeypatch.setattr(fast.FastVolumeIntegrator, 'render',
                         lambda self, *args, **kwargs: used.append(kwargs.get('spp')) or render(self, *args, **kwargs))
 
-    # It has to be enabled explicitly
-    run_optimization(tmp_path / 'default', **SAME_AS_FAST, n_steps=1)
+    # It is used automatically if nothing else is specified, see also test_config.py
     run_optimization(tmp_path / 'false', **SAME_AS_FAST, n_steps=1, fast_mode=False)
+    run_optimization(tmp_path / 'spp', n_steps=1, spp=2)
     assert not used
+    run_optimization(tmp_path / 'default', **SAME_AS_FAST, n_steps=1)
+    assert len(used) > 0
+    used.clear()
     capsys.readouterr()
     run_optimization(tmp_path / 'true', n_steps=1, fast_mode=True, spp=8)
     assert len(used) > 0
@@ -473,7 +476,7 @@ def test_config(tmp_path, capsys, monkeypatch):
     for issue in ("'fast_mode' = true is not compatible with", "'regular_sampling' = false", "'transmission_only' = false",
                   "scattering"):
         assert issue in str(error.value)
-    for value in ('auto', 1, None):
+    for value in ('auto', 1, 0):
         with pytest.raises(ValueError, match="either true or false"):
             run_optimization(tmp_path / f'invalid_{value}', fast_mode=value)
 

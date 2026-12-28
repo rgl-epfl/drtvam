@@ -9,7 +9,8 @@ import json
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 
-from drtvam.checks import check_aliasing, check_config
+from drtvam.checks import check_aliasing, check_config, check_memory
+from drtvam.config import complete_config, target_transform
 from drtvam.geometry import geometries
 from drtvam.utils import save_img, save_npz, save_vol, save_histogram, discretize, iou_loss, bhattacharyya_distance_coefficient
 from drtvam.utils import wasserstein_distance_volumes, calculate_absorbed_dose, mesh_positions_key
@@ -25,48 +26,14 @@ from drtvam.physical_models import assemble_physical_forward_model
 import copy
 
 def load_scene(config):
-    for key in ['target', 'vial', 'projector', 'sensor']:
-        if key not in config:
-            raise ValueError(f"Missing field '{key}' in the configuration file.")
+    """Create the dictionary of the scene. Everything which is missing in `config` is filled in, see `complete_config`."""
+    config = complete_config(config)
 
-    # Load vial geometry
-    if 'type' not in config['vial']:
-        raise ValueError("The vial geometry must have a 'type' field.")
     if config['vial']['type'] not in geometries.keys():
         raise ValueError(f"Unknown vial geometry: '{config['vial']['type']}'")
-
     vial = geometries[config['vial']['type']](config['vial'])
 
-    if 'filename' not in config['target']:
-        raise ValueError("Missing field 'filename' for the target shape.")
-
-    # Target mesh transform
-    mesh_type = os.path.splitext(config['target']['filename'])[1][1:]
-    bbox = mi.load_dict({
-        'type': mesh_type,
-        'filename': config['target']['filename']
-    }).bbox()
-
-    c = 0.5 * (bbox.min + bbox.max)
-    size = config['target'].get('size', 1.)
-    center_pos_x = config['target'].get('box_center_x', 0.)
-    center_pos_y = config['target'].get('box_center_y', 0.)
-    center_pos_z = config['target'].get('box_center_z', 0.)
-    scale_and_center = config['target'].get('scale_and_center', True)
-
-
-    center_pos = mi.ScalarPoint3f(center_pos_x, center_pos_y, center_pos_z)
-    # Scale and center the target object
-    # first translate to the center of the bounding box
-    # then scale to the size of the bounding box
-    # then translate to user specified position (if there is one)
-
-    if scale_and_center:
-        target_to_world = mi.ScalarTransform4f().translate(center_pos) @ \
-            mi.ScalarTransform4f().scale(size / dr.max(bbox.extents())) @ mi.ScalarTransform4f().translate(-c)
-    else:
-        target_to_world = mi.ScalarTransform4f()
-
+    target_to_world, _, mesh_type = target_transform(config['target'])
 
     def get_sensor_transform(sensor_dict):
         sensor_scalex = sensor_dict.pop('scalex', 1.)
@@ -99,15 +66,34 @@ def load_scene(config):
 
 
 
+def fast_mode_reasons(config, scene):
+    """Returns the reasons why the fast mode is not used, if `fast_mode` is not specified. The list is empty if it is used."""
+    # The user wants something which is not possible with the fast mode
+    reasons = [f"'{key}' = {config[key]}" for key in ('spp', 'spp_ref', 'spp_grad') if config.get(key, 1) != 1]
+
+    integrator = mi.load_dict({
+        'type': 'volumeintegrator',
+        'transmission_only': config.get('transmission_only', True),
+        'regular_sampling': config.get('regular_sampling', True)
+    })
+    for sensor in scene.sensors():
+        reasons += [issue for issue in fast.fast_mode_issues(scene, sensor, integrator) if issue not in reasons]
+    if not reasons and check_aliasing(config | {'fast_mode': True}, scene) is not None:
+        reasons.append("different sizes of the pixels and the voxels")
+    return reasons
+
+
 def optimize(config, patterns_fwd=None):
     """
 
     Optimize the patterns for the TVAM.
     Args:
-        config (dict): Configuration dictionary containing the scene and optimization parameters.
+        config (dict): Configuration dictionary containing the scene and optimization parameters. Everything which is not specified
+            is filled in, if there is a reasonable default. The dictionary is not modified.
         patterns_fwd (np.ndarray, optional): if provided, the actual optimization is skipped
     """
-    # load_scene(config) deletes some values
+    config = complete_config(config)
+    # The options of the loss and the optimizer are removed below
     config_copy = copy.deepcopy(config)
 
     scene_dict = load_scene(config)
@@ -117,9 +103,18 @@ def optimize(config, patterns_fwd=None):
     output = config['output']
 
     # Rendering parameters
-    fast_mode = config.get('fast_mode', False)
-    if not isinstance(fast_mode, bool):
+    fast_mode = config.get('fast_mode')
+    if fast_mode not in (True, False, None) or isinstance(fast_mode, int) and not isinstance(fast_mode, bool):
         raise ValueError(f"Invalid value for 'fast_mode': {fast_mode!r}. It must be either true or false.")
+    if fast_mode is None:
+        reasons = fast_mode_reasons(config, scene)
+        fast_mode = not reasons
+        if fast_mode:
+            print("Using the fast mode.")
+        else:
+            print("The fast mode is not used because of\n  - " + "\n  - ".join(reasons))
+        # The checks have to know the mode
+        config['fast_mode'] = config_copy['fast_mode'] = fast_mode
     if fast_mode:
         for key in ('spp', 'spp_ref', 'spp_grad'):
             if config.get(key, 1) != 1:
@@ -279,19 +274,11 @@ def optimize(config, patterns_fwd=None):
         params[mesh_positions_key(params, 'target.')] += 1e5
         params.update()
 
-    if "loss" not in config.keys():
-        print("No loss function specified. Using thresholded loss.")
-        config['loss'] = {'type': 'threshold'}
-
     loss_type = config['loss'].pop('type')
     if loss_type not in losses.keys():
         raise ValueError(f"Unknown loss type: '{loss_type}'. Available losses are: {list(losses.keys())}")
 
     loss_fn = losses[loss_type](config['loss'])
-
-    if 'optimizer' not in config.keys():
-        print("No optimizer specified. Using linear L-BFGS.")
-        config['optimizer'] = {'type': 'linear_lbfgs'}
 
     def render_fn(vars):
         params[patterns_key] = vars[patterns_key]
@@ -300,6 +287,12 @@ def optimize(config, patterns_fwd=None):
         return vol
 
     optim_type = config['optimizer'].pop('type')
+    # Not needed for a single simulation
+    if patterns_fwd is None and 'psf_analysis' not in config:
+        memory = check_memory(dr.width(params[pixels_key]), dr.prod(sensor.resolution()), config_copy['optimizer'])
+        if memory is not None:
+            print(f"Warning: {memory}")
+
     if optim_type == 'adam':
         opt = mi.ad.Adam(**config['optimizer'])
     elif optim_type == 'sgd':
@@ -320,7 +313,7 @@ def optimize(config, patterns_fwd=None):
 
     # Pass patterns to optimizer
     opt[patterns_key] = params[patterns_key]
-    n_steps = config.get('n_steps', 40)
+    n_steps = config['n_steps']
 
     loss_hist = np.zeros(n_steps)
     timing_hist = np.zeros((n_steps, 2))
@@ -584,7 +577,7 @@ def main():
             key = key.split('.')
             tmp = config
             for k in key[:-1]:
-                tmp = tmp[k]
+                tmp = tmp.setdefault(k, {})
             tmp[key[-1]] = value
 
     # Add the directory of the configuration file to the file resolver for relative paths
@@ -593,7 +586,8 @@ def main():
     if 'output' not in config:
         config['output'] = os.path.dirname(os.path.abspath(args.config))
 
-    # Save the configuration file in the output directory
+    # Save the configuration file in the output directory, including the defaults
+    config = complete_config(config)
     os.makedirs(os.path.join(config['output'], "patterns"), exist_ok=True)
     with open(os.path.join(config['output'], "opt_config.json"), 'w') as f:
         json.dump(config, f, indent=4)

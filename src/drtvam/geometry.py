@@ -21,9 +21,10 @@ class Container:
         if 'medium' not in params.keys():
             raise ValueError(f"[{self.__class__.__name__}] Missing field 'medium'.")
         medium = params['medium']
-        self.medium_ior = medium['ior']
+        # It has no influence for an index matched vial
+        self.medium_ior = medium.get('ior', 1.) if isinstance(self, IndexMatchedVial) else medium['ior']
         self.sigma_t = medium['extinction']
-        self.albedo = medium['albedo'] # Purely absorptive by default
+        self.albedo = medium.get('albedo', 0.) # Purely absorptive by default
         # add some occlusions
         self.occlusions = params.get('occlusions', [])
         self.ior_surrounding = params.get('ior_surrounding', 1.0)
@@ -103,7 +104,7 @@ class CustomVial(Container):
         if "filename_vial_outer" not in params.keys() or "filename_vial_inner" not in params.keys():
             raise ValueError(f"[{self.__class__.__name__}] Missing fields 'filename_vial_outer' or 'filename_vial_inner' for custom vial.")
 
-        self.vial_ior = params['ior']
+        self.vial_ior = params.get('ior', 1.5)
         # it is important that both surface have the normals pointing in the
         # right directions
         self.filename_vial_outer = params["filename_vial_outer"]
@@ -147,7 +148,7 @@ class CylindricalVial(Container):
         self.r_int = params['r_int']
         self.r_ext = params['r_ext']
         self.height = params.get('height', 40.)
-        self.vial_ior = params['ior']
+        self.vial_ior = params.get('ior', 1.5)
 
 
     def to_dict(self):
@@ -191,7 +192,7 @@ class SquareVial(Container):
         self.w_int = params['w_int']
         self.w_ext = params['w_ext']
         self.height = params.get('height', 100.)
-        self.vial_ior = params['ior']
+        self.vial_ior = params.get('ior', 1.5)
 
     def to_dict(self):
         d = {
@@ -236,16 +237,16 @@ class DoubleCylindricalVial(Container):
 
         self.height = params.get('height', 40.)
         # refractive index of inner cylinder material
-        self.vial_ior_inner = params['ior_inner']
+        self.vial_ior_inner = params.get('ior_inner', 1.5)
         # refractive index of outer cylinder material
-        self.vial_ior_outer = params['ior_outer']
+        self.vial_ior_outer = params.get('ior_outer', 1.5)
 
 
         # printin medium
         medium = params['medium']
         self.medium_ior = medium['ior']
         self.sigma_t = medium['extinction']
-        self.albedo = medium['albedo'] # Purely absorptive by default
+        self.albedo = medium.get('albedo', 0.) # Purely absorptive by default
         if 'phase' in medium.keys():
             self.medium_phase = medium['phase']
         elif self.albedo > 0.:

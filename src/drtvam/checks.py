@@ -103,6 +103,23 @@ stripes. The final dose and the IoU do NOT show this problem, because they are c
 Please use the same size for both, or voxels which are 2, 3, ... times larger."""
 
 
+def check_memory(n_pixels, n_voxels, optimizer=None, limit=8.):
+    """
+    Returns a message if the optimization needs a lot of memory (in GB), otherwise `None`.
+
+    `n_pixels` is the number of active pixels of all patterns. This is only a rough estimate.
+    """
+    optimizer = optimizer or {}
+    # The history of L-BFGS consists of two copies of the patterns for each step
+    history = 2 * optimizer.get('m', 5) if 'lbfgs' in optimizer.get('type', 'linear_lbfgs') else 2
+    memory = 4e-9 * (n_pixels * (history + 6) + n_voxels * 6)
+    if memory <= limit:
+        return None
+    return (f"The optimization needs roughly {memory:.0f} GB of memory, for {n_pixels / 1e6:.0f} million active pixels and "
+            f"{n_voxels / 1e6:.0f} million voxels. If this is too much, use 'filter_radon' = true, fewer patterns, a smaller 'm' of the "
+            "optimizer, or larger pixels and voxels.")
+
+
 def _check_voxels(config, sensor, projector):
     messages = []
     voxel, text = _to_numpy(sensor.voxel_size), _voxel_text(sensor)

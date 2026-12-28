@@ -102,7 +102,7 @@ class ThresholdedLoss(Loss):
     where:
     - x is the intensity distribution in the printing region
     - tu is the upper threshold, by default 0.95
-    - tl is the lower threshold, by default 0.9
+    - tl is the lower threshold, by default 0.8
     - weight_object and weight_void are the weights for the object/void regions
     - weight_limit is the limit for the overpolymerization term
     - K is the exponent for the loss function, by default 2
@@ -113,7 +113,7 @@ class ThresholdedLoss(Loss):
         super().__init__(props)
         self.K = props.get('K', 2)
         self.M = props.get('M', 4)
-        self.tl = props.get('tl', 0.9)
+        self.tl = props.get('tl', 0.8)
         self.tu = props.get('tu', 0.95)
         # put a different weight for the object and void regions
         self.weight_object = props.get('weight_object', 1)

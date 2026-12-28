@@ -7,6 +7,8 @@ import matplotlib.pyplot as plt
 from matplotlib.ticker import NullFormatter
 from tqdm import tqdm
 
+from drtvam.config import pixel_size
+
 def iou_loss(pred, target, threshold=0.9):
     obj_mask = target.array > 0.
     thresholded = pred.array > threshold
@@ -26,10 +28,10 @@ def wasserstein_distance_volumes(target, vol):
 
 
 def calculate_absorbed_dose(config, pattern_efficiency, target, vol, patterns):
-    pixel_size = config["projector"]["pixel_size"]
+    pixel = pixel_size(config["projector"])
 
     # projected intensity in drtvam units
-    projected_intensity_drtvam_units = dr.sum(patterns) * pixel_size**2
+    projected_intensity_drtvam_units = dr.sum(patterns) * pixel**2
     voxel_volume = (config["sensor"]["scalex"] / config["sensor"]["film"]["resx"] * \
                     config["sensor"]["scaley"] / config["sensor"]["film"]["resy"] * \
                     config["sensor"]["scalez"] / config["sensor"]["film"]["resz"])
