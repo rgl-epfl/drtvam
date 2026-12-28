@@ -91,8 +91,11 @@ What can I do if it is not used?
       - Only ``collimated`` is supported. Do not change it if your real projector has an aperture.
     * - ``a scattering medium``
       - Only possible without scattering (``albedo`` = 0).
-    * - ``the material of ...`` or ``the shape of ...``
-      - An occlusion or a custom vial is not transparent, or its cross section is not the same for all z. This is not supported.
+    * - ``the shape of ..., its cross section has to be the same for all z``
+      - The fast mode calculates the path of the light only once, and uses it for all heights. This is not possible for an occlusion or a custom vial which looks different at another height, for
+        example a sphere, a cone or a mesh with a bottom. A vertical cylinder or a prism is fine.
+    * - ``the material of ..., it has to be transparent``
+      - The fast mode does not calculate shadows, so it does not support occlusions which absorb, reflect or scatter the light.
 
 Do not change the setup only to get the fast mode. The configuration has to describe your real printer.
 

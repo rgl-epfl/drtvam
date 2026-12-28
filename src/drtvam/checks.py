@@ -123,6 +123,41 @@ def check_memory(n_pixels, n_voxels, optimizer=None, filter_radon=False, limit=8
             "smaller 'm' of the optimizer, or larger pixels and voxels.")
 
 
+def check_width(config, scene, visible):
+    """
+    Returns a message if a part of the target is outside of the image of the projector for some patterns, otherwise `None`.
+
+    `visible` are the indices of all pixels which see the target. The target has to be at its original position.
+    """
+    projector = scene.emitters()[0]
+    if not _is_known(projector) or len(visible) == 0:
+        return None
+    width, height = projector.res.x, projector.res.y
+    first, last = projector.crop_offset.x, projector.crop_offset.x + projector.crop.x - 1
+    column = visible % width
+    # If a pixel at the edge sees the target, there is usually another part of it outside of the image
+    patterns = np.unique(visible[(column == first) | (column == last)] // (width * height))
+    if len(patterns) == 0:
+        return None
+
+    pixel = _pixel_size(projector)[0]
+    left, right = (first - width / 2) * pixel, (last + 1 - width / 2) * pixel
+    vertices = next((_vertices(shape) for shape in scene.shapes() if shape.id() == 'target'), None)
+    message = (f"The projector is not wide enough. The target is cut off at the left or right edge in {len(patterns) / projector.n_patterns:.0%} of the "
+               f"patterns, so its outer parts only get light from the other angles. For simple targets this can be sufficient, so check the final dose. The projector covers x from {left:.4g} to {right:.4g}")
+    if vertices is not None and len(vertices) > 0:
+        message += (f", and the target reaches up to {np.hypot(vertices[:, 0], vertices[:, 1]).max():.4g} from the axis of rotation. Because of "
+                    "refraction, it can appear larger")
+    if projector.crop.x < width:
+        advice = (f"Remove 'cropx' and 'crop_offset_x' to use all {width} pixels. The crop is usually not needed, because 'filter_radon' disables all "
+                  "pixels which do not see the target")
+        if abs(left + right) > pixel:
+            advice += f". The crop is also not centered at the axis of rotation"
+    else:
+        advice = "Increase 'resx'"
+    return f"{message}. {advice}."
+
+
 def _check_voxels(config, sensor, projector):
     messages = []
     voxel, text = _to_numpy(sensor.voxel_size), _voxel_text(sensor)
@@ -177,22 +212,15 @@ def _check_target(vial, shapes, sensor, projector, vertices):
                             f"the resin from all angles. The limit is r_ext / n = {limit:.4g} for this vial, and the dose is lower "
                             "outside of it. An index matching bath ('ior_surrounding') increases it.")
 
-    # Is the target visible? Refraction magnifies it in x
-    half_width = radius if r_ext is None else min(radius * max(n, 1), vial[r_ext])
-    pixel = _pixel_size(projector)
-    first = _to_numpy(projector.crop_offset) - _to_numpy(projector.res) / 2
-    edges = np.stack([first, first + _to_numpy(projector.crop)]) * pixel
-    # The rows start at the top. Because of the rotation, the target has to fit on both sides
-    x = min(-edges[0, 0], edges[1, 0])
-    hidden = []
-    if half_width > x + pixel[0]:
-        hidden.append("wide")
-    if upper[2] > -edges[0, 1] + pixel[1] or lower[2] < -edges[1, 1] - pixel[1]:
-        hidden.append("high")
-    if hidden:
-        cropped = np.any(_to_numpy(projector.crop) != _to_numpy(projector.res))
-        messages.append(f"The projector is not {' and '.join(hidden)} enough to illuminate the whole target. Increase the number of "
-                        f"pixels{', or change the crop' if cropped else ''}.")
+    # Is the target visible? The width is checked later, see `check_width`
+    height = _pixel_size(projector)[1]
+    # The rows start at the top
+    first = _to_numpy(projector.crop_offset)[1] - projector.res.y / 2
+    top, bottom = -first * height, -(first + projector.crop.y) * height
+    if upper[2] > top + height or lower[2] < bottom - height:
+        messages.append(f"The projector is not high enough to illuminate the whole target. It covers z from {bottom:.4g} to {top:.4g}, and the "
+                        f"target is from {lower[2]:.4g} to {upper[2]:.4g}. Increase 'resy'"
+                        f"{', or change the crop' if projector.crop.y < projector.res.y else ''}.")
     return messages
 
 

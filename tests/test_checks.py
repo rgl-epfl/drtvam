@@ -1,4 +1,5 @@
 import copy
+import re
 
 import numpy as np
 import pytest
@@ -6,8 +7,10 @@ import pytest
 import drtvam
 import mitsuba as mi
 import drjit as dr
-from drtvam.checks import check_aliasing, check_config
-from drtvam.optimize import load_scene, optimize
+from drtvam.checks import check_aliasing, check_config, check_width
+from drtvam.config import complete_config
+from drtvam.messages import warn
+from drtvam.optimize import fast_mode_reasons, load_scene, optimize
 
 # The target is a plate with a hole and a size of 1.6 x 1.6 x 0.4
 CONFIG = {
@@ -62,8 +65,10 @@ def square(**changes):
     ({'target': {'box_center_x': 0.1}}, ["larger than the sensor in x"]),
     ({'vial': {'r_int': 1.1, 'r_ext': 2.}}, ["not completely within the resin"]),
     ({'vial': {'r_int': 1.2, 'r_ext': 2.}}, []),
-    ({'vial': square(w_int=1.5)}, ["not completely within the resin"]),
-    ({'vial': square(w_int=1.7)}, []),
+    # The thick wall shifts the light, so the projector has to cover 4.2 mm on each side for an angle of 54 degrees
+    ({'vial': square(w_int=1.5), 'projector': {'resx': 180}}, ["not completely within the resin"]),
+    ({'vial': square(w_int=1.7), 'projector': {'resx': 180}}, []),
+    ({'vial': square(w_int=1.7), 'projector': {'resx': 130}}, ["not wide enough"]),
     ({'vial': {'height': 0.3}}, ["not completely within the resin"]),
     # Refraction. The radius of the target is 1.13 mm
     ({'vial': {'r_int': 1.5, 'r_ext': 1.6}}, ["does not reach the outer part"]),
@@ -71,12 +76,12 @@ def square(**changes):
     # The target has to be visible. It is magnified to 1.70 mm in x
     ({'projector': {'resx': 70}}, []),
     ({'projector': {'resx': 60}}, ["not wide enough"]),
-    ({'projector': {'resx': 60}, 'vial': square()}, []),
+    ({'projector': {'resx': 60}, 'vial': square()}, ["not wide enough"]),
     ({'projector': {'resy': 4}}, ["not high enough"]),
-    ({'projector': {'resx': 60, 'resy': 4}}, ["not wide and high enough"]),
+    ({'projector': {'resx': 60, 'resy': 4}}, ["not high enough", "not wide enough"]),
     ({'projector': {'cropx': 70, 'crop_offset_x': 15}}, []),
-    ({'projector': {'cropx': 80, 'crop_offset_x': 20}}, ["not wide enough to illuminate the whole target. Increase the number of "
-                                                          "pixels, or change the crop."]),
+    ({'projector': {'cropx': 80, 'crop_offset_x': 20}}, ["cut off at the left or right edge.*covers x from -1.5 to 2.5.*"
+                                                          "Remove 'cropx' and 'crop_offset_x'.*not centered"]),
     ({'projector': {'cropy': 9, 'crop_offset_y': 0}}, ["not high enough"]),
     ({'projector': {'cropy': 9, 'crop_offset_y': 0}, 'target': {'box_center_z': 0.05, 'size': 1.2}}, []),
     # Sampling
@@ -97,10 +102,54 @@ def square(**changes):
 def test_messages(changes, expected):
     mi.set_variant('llvm_ad_mono')
     config = merge(CONFIG, changes)
-    messages = check_config(config, mi.load_dict(load_scene(copy.deepcopy(config))))
+    messages = all_messages(config, mi.load_dict(load_scene(copy.deepcopy(config))))
     assert len(messages) == len(expected), messages
     for message, text in zip(messages, expected):
-        assert text in message
+        assert text in message or re.search(text, message)
+
+
+def all_messages(config, scene):
+    radon = mi.load_dict({'type': 'radon', 'max_depth': 6, 'rr_depth': 6}).render(scene, spp=4).numpy()
+    return check_config(config, scene) + [message for message in [check_width(config, scene, np.flatnonzero(radon))] if message]
+
+
+def test_width_of_square_vial():
+    """The corners of the target need the largest width if the vial is rotated by 45 degrees"""
+    mi.set_variant('llvm_ad_mono')
+    vial = {'type': 'square', 'w_int': 1.8, 'w_ext': 2.4, 'ior': 1.59, 'medium': {'ior': 1.35, 'extinction': 0.05}}
+    for resx, expected in ((44, True), (56, False)):
+        config = CONFIG | {'vial': vial, 'projector': CONFIG['projector'] | {'n_patterns': 40, 'resx': resx}}
+        message = (all_messages(config, mi.load_dict(load_scene(config))) + [None])[0]
+        # The width is enough from the sides, but not from the corners
+        assert (message is not None) == expected
+        if expected:
+            assert 0.1 < int(re.search(r"edge in (\d+)% of the patterns", message)[1]) / 100 < 1
+
+
+def test_names_of_occlusions():
+    """Mitsuba merges meshes with the same material to one without a name"""
+    mi.set_variant('llvm_ad_mono')
+    clear = {'bsdf': {'type': 'dielectric', 'int_ior': 1.52, 'ext_ior': 1.5}}
+    occlusions = [{'filename': 'docs/src/resources/benchy.ply'} | clear, {'filename': 'tests/files/hollow_gear.ply'} | clear,
+                  {'filename': 'tests/files/occlusion.ply'}]
+    config = complete_config(merge(CONFIG, {'vial': {'occlusions': occlusions}}))
+    reasons = fast_mode_reasons(config, mi.load_dict(load_scene(config)))
+    assert any("the shape of 'docs/src/resources/benchy.ply' and 'tests/files/hollow_gear.ply'" in reason for reason in reasons), reasons
+    assert any("the material of 'tests/files/occlusion.ply'" in reason for reason in reasons), reasons
+
+
+def test_colors(monkeypatch, capsys):
+    monkeypatch.delenv('NO_COLOR', raising=False)
+    monkeypatch.delenv('FORCE_COLOR', raising=False)
+    warn("test")
+    # Not in a file
+    assert capsys.readouterr().out == "Warning: test\n"
+    monkeypatch.setenv('FORCE_COLOR', '1')
+    warn("test")
+    assert capsys.readouterr().out == "\033[33mWarning: test\033[0m\n"
+    monkeypatch.setenv('NO_COLOR', '1')
+    warn("test")
+    assert capsys.readouterr().out == "Warning: test\n"
 
 
 def relative_dose(config, radii):
@@ -114,7 +163,7 @@ def relative_dose(config, radii):
     position = (np.arange(40) + 0.5) * 3 / 40 - 1.5
     radius = np.hypot(position, position[:, None])
     means = [dose[(radius > r - 0.05) & (radius < r + 0.05)].mean() for r in radii]
-    return np.array(means) / dose[radius < 0.5].mean(), check_config(config, scene)
+    return np.array(means) / dose[radius < 0.5].mean(), all_messages(config, scene)
 
 
 # A single slice which is slightly larger than the target. Without absorption, the dose is uniform if all angles contribute

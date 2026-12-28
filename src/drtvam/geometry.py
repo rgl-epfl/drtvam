@@ -1,6 +1,11 @@
 import mitsuba as mi
 import drjit as dr
 
+def occlusion_name(occlusion):
+    """Name of an occlusion in the scene"""
+    return "occlusion" + occlusion["filename"].replace("/", "_").replace(".", "_")
+
+
 class Container:
     """
     Base class for the printing medium container.
@@ -64,7 +69,7 @@ class Container:
                     }
             }
         for occlusion in self.occlusions:
-            dd["occlusion" + occlusion["filename"].replace("/", "_").replace(".", "_")] = {
+            dd[occlusion_name(occlusion)] = {
                 'type': 'ply',
                 "face_normals": occlusion.get("face_normals", True),
                 'filename': occlusion["filename"],

@@ -7,11 +7,13 @@ import tqdm
 from tqdm import trange
 import json
 import argparse
+import warnings
 from concurrent.futures import ThreadPoolExecutor
 
-from drtvam.checks import check_aliasing, check_config, check_memory
+from drtvam.checks import check_aliasing, check_config, check_memory, check_width
 from drtvam.config import complete_config, target_transform
-from drtvam.geometry import geometries
+from drtvam.messages import colored, show_warning, warn
+from drtvam.geometry import geometries, occlusion_name
 from drtvam.utils import save_img, save_npz, save_vol, save_histogram, discretize, pattern_efficiencies, iou_loss, bhattacharyya_distance_coefficient
 from drtvam.utils import wasserstein_distance_volumes, calculate_absorbed_dose, mesh_positions_key
 from drtvam.loss import losses
@@ -66,6 +68,17 @@ def load_scene(config):
 
 
 
+def _with_filenames(config, scene, issues):
+    """Use the files of the occlusions instead of the names of the shapes. Mitsuba merges meshes with the same material to one without a name."""
+    names = {occlusion_name(occlusion): occlusion['filename'] for occlusion in config['vial'].get('occlusions', [])}
+    merged = [filename for name, filename in names.items() if name not in {shape.id() for shape in scene.shapes()}]
+    names = {f"'{name}'": f"'{filename}'" for name, filename in names.items()} | \
+        {"''": ' and '.join(f"'{filename}'" for filename in merged) or 'merged meshes'}
+    for name, filename in names.items():
+        issues = [issue.replace(name, filename) for issue in issues]
+    return issues
+
+
 def fast_mode_reasons(config, scene):
     """Returns the reasons why the fast mode is not used, if `fast_mode` is not specified. The list is empty if it is used."""
     # The user wants something which is not possible with the fast mode
@@ -77,7 +90,7 @@ def fast_mode_reasons(config, scene):
         'regular_sampling': config.get('regular_sampling', True)
     })
     for sensor in scene.sensors():
-        reasons += [issue for issue in fast.fast_mode_issues(scene, sensor, integrator) if issue not in reasons]
+        reasons += [issue for issue in _with_filenames(config, scene, fast.fast_mode_issues(scene, sensor, integrator)) if issue not in reasons]
     if not reasons and check_aliasing(config | {'fast_mode': True}, scene) is not None:
         reasons.append("different sizes of the pixels and the voxels")
     return reasons
@@ -111,9 +124,9 @@ def optimize(config, patterns_fwd=None):
         reasons = fast_mode_reasons(config, scene)
         fast_mode = not reasons
         if fast_mode:
-            print("Using the fast mode.")
+            print(colored("Using the fast mode.", 'green'))
         else:
-            print("The fast mode is not used because of\n  - " + "\n  - ".join(reasons))
+            print(colored("The fast mode is not used because of\n  - " + "\n  - ".join(reasons), 'yellow'))
         # The checks have to know the mode
         config['fast_mode'] = config_copy['fast_mode'] = fast_mode
     if fast_mode:
@@ -163,22 +176,22 @@ def optimize(config, patterns_fwd=None):
                          (config.get('max_depth_ref', 16), config.get('rr_depth_ref', 8))]]
 
     if fast_mode:
-        issues = fast.fast_mode_issues(scene, sensor, integrator)
+        issues = _with_filenames(config, scene, fast.fast_mode_issues(scene, sensor, integrator))
         if final_sensor is not sensor:
             # Most of them would be the same
-            issues += [f"{issue} ('final_sensor')" for issue in fast.fast_mode_issues(scene, final_sensor, integrator_final)
+            issues += [f"{issue} ('final_sensor')" for issue in _with_filenames(config, scene, fast.fast_mode_issues(scene, final_sensor, integrator_final))
                        if issue not in issues]
         if issues:
             raise ValueError("'fast_mode' = true is not compatible with\n  - " + "\n  - ".join(issues) +
                              "\nPlease change these options, or remove 'fast_mode'.")
 
     for message in check_config(config_copy, scene):
-        print(f"Warning: {message}")
+        warn(message)
     aliasing = check_aliasing(config_copy, scene)
 
     def print_aliasing():
         if aliasing is not None:
-            print(f"\n{'!' * 118}\n{aliasing}\n{'!' * 118}\n")
+            print(colored(f"\n{'!' * 118}\n{aliasing}\n{'!' * 118}\n", 'red'))
 
     print_aliasing()
 
@@ -252,6 +265,9 @@ def optimize(config, patterns_fwd=None):
         total = projector.n_patterns * projector.res.x * projector.res.y
         print(f"{len(visible) / 1e6:.3g} of {total / 1e6:.3g} million pixels see the target ({len(visible) / total:.0%})."
               f"{' All others are disabled (filter_radon).' if filter_radon else ''}")
+        width = check_width(config_copy, scene, visible)
+        if width is not None:
+            warn(width)
 
         if filter_radon:
             # Deactivate all other pixels
@@ -313,7 +329,7 @@ def optimize(config, patterns_fwd=None):
     if patterns_fwd is None and 'psf_analysis' not in config:
         memory = check_memory(dr.width(params[pixels_key]), dr.prod(sensor.resolution()), config_copy['optimizer'], filter_radon)
         if memory is not None:
-            print(f"Warning: {memory}")
+            warn(memory)
 
     if optim_type == 'adam':
         opt = mi.ad.Adam(**config['optimizer'])
@@ -589,6 +605,7 @@ def main():
     parser.add_argument("--patterns", type=str, help="Path to the patterns file (a .npz file). This is only used in forward mode.")
 
     args = parser.parse_args()
+    warnings.showwarning = show_warning
 
     mi.set_variant(f"{args.backend}_ad_mono")
 

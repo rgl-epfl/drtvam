@@ -89,8 +89,8 @@ What does the message mean?
       - :ref:`Use a smaller target, or move it <mistake_target>`
     * - ``The target has a radius of ... Due to refraction, the light does not reach the outer part ...``
       - :ref:`Use a smaller target, or an index matching bath <mistake_target>`
-    * - ``The projector is not wide and high enough to illuminate the whole target ...``
-      - :ref:`Increase resx or resy <mistake_projector>`
+    * - ``The projector is not wide enough. The target is cut off ...`` or ``The projector is not high enough ...``
+      - :ref:`Increase resx or resy, or remove the crop <mistake_projector>`
     * - ``The projector is of the type 'lens' with a low 'spp' ...``
       - :ref:`Increase spp <mistake_spp>`
     * - ``'transmission_only' = false with a low 'spp' ...``
@@ -168,8 +168,17 @@ a vial in an index matching bath and set ``ior_surrounding``.
 Size of the projector
 ---------------------
 
-The projector has to illuminate the whole target from each angle. In a cylindrical vial, the target appears larger from the outside. Hence, the
-projector has to be ``n`` times wider than the target:
+The projector has to illuminate the whole target from each angle. Dr.TVAM checks which pixels see the target, and prints a warning if it is cut off at the edge of the image:
+
+.. code-block:: text
+
+    Warning: The projector is not wide enough. The target is cut off at the left or right edge in 92% of the patterns, so its outer parts only get
+    light from the other angles. For simple targets this can be sufficient, so check the final dose. The projector covers x from -6.6 to 6.192, and the target reaches up to 7.071 from the axis of rotation. ...
+
+The outer parts of the target then only get light from some of the angles. For simple targets, the optimization can compensate this, but complex ones can get a lower quality. If possible, increase
+``resx`` or ``resy``.
+
+**Cylindrical vials:** the target appears larger from the outside. Hence, the projector has to be ``n`` times wider than the target:
 
 .. code-block:: text
 
@@ -179,8 +188,11 @@ projector has to be ``n`` times wider than the target:
 The default is 400 x 400 pixels. This is not adapted to the target, so increase ``resx`` and ``resy`` for a larger target or for smaller pixels.
 It never has to be wider than the vial, i.e. ``2 * r_ext``.
 
-If you use ``cropx`` and ``cropy``, the cropped region has to be large enough. Because of the rotation, the target has to fit on both sides
-of the axis of rotation.
+**Square vials:** the corners of a square target are farther away from the axis than its sides. For example, a cube of 10 mm needs 14.1 mm if it is rotated by 45 degrees, and 15.1 mm with the
+refraction of a cuvette with a width of 12.42 mm. So a projector which is as wide as the vial is not always sufficient.
+
+**Crop:** if you use ``cropx`` and ``cropy``, the cropped region has to be large enough. Because of the rotation, the target has to fit on both sides
+of the axis of rotation. Usually, a crop is not needed: ``filter_radon`` already disables all pixels which do not see the target.
 
 .. _mistake_spp:
 
