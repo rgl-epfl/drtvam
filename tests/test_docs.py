@@ -14,6 +14,7 @@ import mitsuba as mi
 from drtvam.checks import check_config
 from drtvam.config import complete_config
 from drtvam.optimize import fast_mode_reasons, load_scene
+from drtvam.options import unknown_options
 
 BENCHY = os.path.abspath('docs/src/resources/benchy.ply')
 
@@ -48,7 +49,9 @@ def test_found():
 @pytest.mark.parametrize("text", BLOCKS)
 def test_syntax(text):
     # Snippets are a part of a configuration
-    json.loads(text if text.startswith('{') else f"{{{text}}}")
+    config = json.loads(text if text.startswith('{') else f"{{{text}}}")
+    # There is no option which does not exist
+    assert unknown_options(config) == []
 
 
 @pytest.mark.parametrize("text", CONFIGS)

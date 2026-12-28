@@ -68,10 +68,14 @@ If something is missing, Dr.TVAM stops and lists all missing values:
       - 'vial.r_ext': outer radius of the vial
       - 'projector.pixel_size': size of a pixel at the vial
 
-.. warning::
+If an option does not exist, for example because of a typing error, there is a warning at the start:
 
-    Check the spelling of optional entries. An unknown entry is an error in ``projector``, ``sensor`` and ``optimizer``, but it is ignored without any message
-    at the top level and in ``target``, ``vial`` and ``loss``.
+.. code-block:: text
+
+    Warning: The option 'filter_radom' does not exist and is ignored. Did you mean 'filter_radon'?
+    Warning: The option 'vial.r_int' does not exist for the type 'square' and is ignored.
+
+Entries which start with an underscore are ignored without a warning, so you can use them for comments: ``"_comment": "resin from Monday"``.
 
 .. _config_command_line:
 
@@ -541,7 +545,9 @@ The projector and its rotation, in the section ``projector``. Choose the ``type`
 **The figures show a 1:1 imaging:** the image in the printing plane has the same size as the DMD, so ``pixel_size`` is the size of a pixel of the DMD. For another imaging, multiply
 it with the magnification. The printing plane goes through the axis of rotation. The drawings are from the top, and do not show the refraction of the vial.
 
-Lenses invert the image. The patterns of Dr.TVAM are the image in the printing plane, so you may have to flip them for your DMD.
+**Orientation:** a pattern is always the image in the printing plane, seen from the projector: x goes to the right, and y down (along the negative z-axis). This is the same for all three
+types, so a pixel is at the same position for all of them. The real lenses invert the image, as in the drawings. Dr.TVAM does not consider this, so you may have to rotate the patterns by
+180 degrees when you upload them to the DMD. Test it once with a pattern which is not symmetric, for example the letter F.
 
 See :ref:`projector` for the Python classes, and :ref:`projector_calibration` to measure the parameters of a real projector.
 

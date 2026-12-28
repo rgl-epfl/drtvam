@@ -61,6 +61,7 @@ Dr. TVAM 0.10.0
 - ``filter_corner.dist`` is half of ``w_ext`` by default for square vials.
 - The documentation explains ``spp``, ``spp_grad`` and ``spp_ref``. Usually, only ``spp`` is needed, see :ref:`config_spp`.
 - ``filter_radon`` is much faster with the fast mode, needs less memory, and prints how many pixels are active. The pixels are determined from the voxels of the target instead of its mesh.
+- Warn about options which do not exist, and suggest the right name. Before, most typing errors were ignored without a message.
 - Warn if an optimization probably needs more than 8 GB of memory.
 - Fix a crash at the end of an optimization, if the ``fov`` of a ``lens`` projector is specified instead of ``pixel_size``.
 - ``pixel_size`` can also be an integer, and ``-Dsection.key=value`` also works if the section is not in the configuration file.

@@ -11,6 +11,8 @@ import drjit as dr
 import mitsuba as mi
 import numpy as np
 
+from drtvam.options import unknown_options
+
 # The sensor is larger than the target by this factor, if it is not specified
 SENSOR_MARGIN = 1.1
 
@@ -46,10 +48,15 @@ def complete_config(config):
     """
     Returns a copy of a configuration in which the defaults of the vial, the projector, the sensor, the loss and the optimizer are filled in.
 
-    Raises an error which lists all missing values, if there is no reasonable default for them.
+    Raises an error which lists all missing values, if there is no reasonable default for them. Prints a warning for options which do not exist, and
+    removes them.
     """
     config = copy.deepcopy(config)
-    _check_required(config)
+    unknown = unknown_options(config, remove=True)
+    # A missing value can be a typing error, so the error also contains the unknown options
+    _check_required(config, unknown)
+    for message in unknown:
+        print(f"Warning: {message}")
 
     vial, projector = config['vial'], config['projector']
     if vial['type'] in ('cylindrical', 'square', 'custom'):
@@ -102,7 +109,7 @@ def target_transform(target):
     return to_world, mi.ScalarBoundingBox3f(to_world @ bbox.min, to_world @ bbox.max), mesh_type
 
 
-def _check_required(config):
+def _check_required(config, unknown=()):
     missing = {}
 
     def section(parent, key, name):
@@ -147,7 +154,8 @@ def _check_required(config):
 
     if missing:
         raise ValueError("The configuration is not complete. Please add\n" +
-                         "\n".join(f"  - '{key}': {text}" for key, text in missing.items()))
+                         "\n".join(f"  - '{key}': {text}" for key, text in missing.items()) +
+                         ''.join(f"\n{message}" for message in unknown))
 
 
 def _outer_radius(vial):

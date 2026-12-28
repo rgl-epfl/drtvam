@@ -71,6 +71,8 @@ What does the message mean?
       - Solution
     * - ``The configuration is not complete. Please add ...``
       - :ref:`Add the missing values <mistake_incomplete>`
+    * - ``The option ... does not exist and is ignored. Did you mean ...``
+      - Correct the name of the option, see the :ref:`list of all options <basic_usage>`
     * - ``The voxels of the sensor are not cubes ...``
       - :ref:`Remove the sensor, or change its size <mistake_voxels>`
     * - ``The pixels of the projector ... do not fit to the voxels of the sensor ...``
