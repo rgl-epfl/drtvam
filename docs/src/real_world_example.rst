@@ -180,10 +180,13 @@ Open your terminal and launch the optimization with the following command. Of co
     $ drtvam path/to/config.json
     Automatic size of 'sensor': 208 x 320 x 400 voxels, 2.868 x 4.413 x 5.516
     Using the fast mode.
+    Searching the pixels which see the target ...
+    25 of 57.6 million pixels see the target (43%).
     Optimizing patterns...
     100%|██████████| 30/30 [00:08<00:00,  3.39it/s, loss=[0.0040765]]
     Rendering final state...
-    Pattern efficiency 0.0253
+    Pattern efficiency ρ: 5.80% (only the pixels which see the target)
+    Total efficiency η:   2.53% (all pixels of the DMD)
     Finding threshold for best IoU ...
     Best IoU: 1.0000
     Best threshold: 0.892929
@@ -202,7 +205,7 @@ One standard check after the optimization is to look at ``histogram.png``. The f
 
 The orange part is the histogram of the dose in the void regions, and the blue part is the histogram of the dose in the printed regions.
 Both are well separated, which is a good sign for a successful optimization. If the resin solidifies exactly above a dose of 0.914, the
-intersection over union (IoU) is 1.0. The energy efficiency of the patterns is :math:`3.6\%`.
+intersection over union (IoU) is 1.0. The :ref:`total efficiency <efficiency>` is :math:`3.6\%`.
 
 By default, we export ``.exr`` images and ``.npy`` files. To view the ``.exr`` files, we recommend `tev <https://github.com/Tom94/tev>`_.
 
@@ -221,13 +224,13 @@ The final patterns look like this (reduced size ``.gif``):
 Shorter printing time
 ---------------------
 The patterns are dark except for a few bright pixels, so most of the light is not used. Limit the brightness of the pixels to increase the
-energy efficiency:
+:ref:`efficiency <efficiency>`:
 
 .. code-block:: bash
 
     drtvam path/to/config.json -Dprojector.max_pattern_value=0.2
 
-This increases the pattern efficiency from 0.025 to 0.115, and the IoU is still 1.0. So the print needs around 4.5x less time. See
+This increases the pattern efficiency from 5.8% to 26% (the total efficiency from 2.5% to 11.5%), and the IoU is still 1.0. So the print needs around 4.5x less time. See
 :ref:`sparsity_tips`.
 
 .. _real_world_old_config:
@@ -235,7 +238,7 @@ This increases the pattern efficiency from 0.025 to 0.115, and the IoU is still 
 Configuration of the figures
 ----------------------------
 The figures on this page have been calculated with the following configuration. The old version of Dr.TVAM needed roughly 5 min for it
-(4 min 22 s for the 30 steps) on an RTX 3060, and the result was a pattern efficiency of 0.0359, and an IoU of 1.0 at a threshold of 0.913514.
+(4 min 22 s for the 30 steps) on an RTX 3060, and the result was a total efficiency of 3.59%, and an IoU of 1.0 at a threshold of 0.913514.
 
 .. raw:: html
 

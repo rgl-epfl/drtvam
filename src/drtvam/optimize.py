@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from drtvam.checks import check_aliasing, check_config, check_memory
 from drtvam.config import complete_config, target_transform
 from drtvam.geometry import geometries
-from drtvam.utils import save_img, save_npz, save_vol, save_histogram, discretize, iou_loss, bhattacharyya_distance_coefficient
+from drtvam.utils import save_img, save_npz, save_vol, save_histogram, discretize, pattern_efficiencies, iou_loss, bhattacharyya_distance_coefficient
 from drtvam.utils import wasserstein_distance_volumes, calculate_absorbed_dose, mesh_positions_key
 from drtvam.loss import losses
 from drtvam.lbfgs import LBFGS, LinearLBFGS
@@ -219,13 +219,15 @@ def optimize(config, patterns_fwd=None):
     patterns_key = 'projector.active_data'
     pixels_key = 'projector.active_pixels'
 
-    if filter_radon:
-        # Deactivate pixels where the Radon transform is zero
-        print("'filter_radon': searching all pixels which are needed for the target ...", flush=True)
+    # Which pixels see the target? They are also needed for the efficiency of the patterns
+    visible = None
+    if filter_radon or 'psf_analysis' not in config:
+        print("Searching the pixels which see the target ...", flush=True)
         if fast_mode:
-            # The patterns are not needed here, so do not keep them in the memory
-            params[patterns_key] = dr.zeros(mi.Float, dr.width(params[pixels_key]))
-            params.update()
+            if filter_radon:
+                # The patterns are not needed here, so do not keep them in the memory
+                params[patterns_key] = dr.zeros(mi.Float, dr.width(params[pixels_key]))
+                params.update()
             active_pixels = integrator.find_pixels(scene, sensor, target)
         else:
             radon_integrator = mi.load_dict({
@@ -242,15 +244,19 @@ def optimize(config, patterns_fwd=None):
             dr.eval(active_pixels)
             del radon, radon_integrator
 
-        if len(active_pixels) == 0:
-            raise ValueError("No active pixels found in the Radon transform.")
-
-        params[pixels_key] = active_pixels
-        params[patterns_key] = dr.zeros(mi.Float, dr.width(active_pixels))
-        params.update()
-
+        visible = active_pixels.numpy()
         total = projector.n_patterns * projector.res.x * projector.res.y
-        print(f"'filter_radon': {len(active_pixels) / 1e6:.3g} of {total / 1e6:.3g} million pixels are used ({len(active_pixels) / total:.0%}).")
+        print(f"{len(visible) / 1e6:.3g} of {total / 1e6:.3g} million pixels see the target ({len(visible) / total:.0%})."
+              f"{' All others are disabled (filter_radon).' if filter_radon else ''}")
+
+        if filter_radon:
+            # Deactivate all other pixels
+            if len(active_pixels) == 0:
+                raise ValueError("No active pixels found in the Radon transform.")
+            params[pixels_key] = active_pixels
+            params[patterns_key] = dr.zeros(mi.Float, dr.width(active_pixels))
+            params.update()
+        del active_pixels
 
         dr.flush_malloc_cache()
         dr.sync_thread()
@@ -446,6 +452,7 @@ def optimize(config, patterns_fwd=None):
     array = imgs_final.numpy()
     max_intensity_pattern = np.max(array)
     normalized_array = array / max_intensity_pattern
+    pattern_efficiency, total_efficiency = pattern_efficiencies(array, visible)
     # Step 2: Scale to [0, 255]
     scaled_array = normalized_array * 255
     # Step 3: Convert to np.uint8
@@ -467,12 +474,11 @@ def optimize(config, patterns_fwd=None):
             iou = max(ious)
             best_threshold = np.argmax(np.array(ious))
             best_threshold_normalized = thresholds[best_threshold] / max_intensity_pattern
-            efficiency = np.sum(normalized_array / normalized_array.size)
 
-            absorbed_dose = calculate_absorbed_dose(config_copy, efficiency, target, polymerization, imgs_final)
+            absorbed_dose = calculate_absorbed_dose(config_copy, total_efficiency, target, polymerization, imgs_final)
 
             save_histogram(outs[0], target, os.path.join(output, "histogram_{}.png".format(outs[1])),
-                           efficiency, iou, thresholds, best_threshold, best_threshold_normalized, absorbed_dose)
+                           pattern_efficiency, total_efficiency, iou, thresholds, best_threshold, best_threshold_normalized, absorbed_dose)
 
 
     save_volume("final", vol_final)
@@ -487,8 +493,8 @@ def optimize(config, patterns_fwd=None):
         target = discretize(scene, sensor=final_sensor)
         save_volume("target_binary", target)
 
-    efficiency = np.sum(normalized_array / normalized_array.size)
-    print("Pattern efficiency {:.4f}".format(efficiency))
+    print(f"Pattern efficiency ρ: {pattern_efficiency:.2%} (only the pixels which see the target)")
+    print(f"Total efficiency η:   {total_efficiency:.2%} (all pixels of the DMD)")
 
 
     # test a range from 0 to 1.3
@@ -510,11 +516,14 @@ def optimize(config, patterns_fwd=None):
     best_threshold_normalized = thresholds[best_threshold] / max_intensity_pattern
 
 
-    absorbed_dose = calculate_absorbed_dose(config_copy, efficiency, target, vol_final, imgs_final)
+    absorbed_dose = calculate_absorbed_dose(config_copy, total_efficiency, target, vol_final, imgs_final)
 
     # convert all to float
     export_data = {
-        "efficiency": float(efficiency),
+        "pattern_efficiency": float(pattern_efficiency),
+        "total_efficiency": float(total_efficiency),
+        # The old name of the total efficiency. All of them are fractions, not percent
+        "efficiency": float(total_efficiency),
         "iou": float(iou),
         "best_threshold": float(thresholds[best_threshold]),
         "best_threshold_normalized": float(best_threshold_normalized),
@@ -534,7 +543,7 @@ def optimize(config, patterns_fwd=None):
 
 
     save_histogram(vol_final, target, os.path.join(output, "histogram.png"),
-                   efficiency, iou, thresholds, best_threshold, best_threshold_normalized, absorbed_dose)
+                   pattern_efficiency, total_efficiency, iou, thresholds, best_threshold, best_threshold_normalized, absorbed_dose)
 
     wait_for_files()
 

@@ -67,6 +67,9 @@ def complete_config(config):
         # The value has no influence, as long as the rays start outside of the vial
         projector['distance'] = max(20., 1.5 * _outer_radius(vial))
 
+    if vial['type'] == 'square' and 'filter_corner' in config:
+        config['filter_corner'].setdefault('dist', vial['w_ext'] / 2)
+
     # The inhibitor models need a loss which knows the inhibitor
     config.setdefault('loss', {}).setdefault('type', 'threshold_inhibitor' if 'physical_model' in config else 'threshold')
     config.setdefault('optimizer', {}).setdefault('type', 'linear_lbfgs')

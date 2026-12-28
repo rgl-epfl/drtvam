@@ -142,7 +142,7 @@ supported:
 Index-matched vial (``index_matched``)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-.. image:: ../resources/vials/index_matched.png
+.. image:: ../resources/drawings/index_matched.svg
   :width: 420
 
 This container implements an idealized version of a printing setup with a
@@ -184,7 +184,7 @@ the following parameters:
 Cylindrical vial (``cylindrical``)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-.. image:: ../resources/vials/cylindrical.png
+.. image:: ../resources/drawings/cylindrical.svg
   :width: 420
 
 This container implements a cylindrical vial, with no index-matching bath. The
@@ -234,7 +234,7 @@ dielectric interfaces. It takes the following parameters:
 Square vial (``square``)
 ^^^^^^^^^^^^^^^^^^^^^^^^
 
-.. image:: ../resources/vials/square.png
+.. image:: ../resources/drawings/square.svg
   :width: 420
 
 This container implements a vial with a square cross-section, like a
@@ -286,7 +286,7 @@ spectroscopy cuvette. It takes the following parameters:
 Double Cylindrical vial (``double_cylindrical``)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-.. image:: ../resources/vials/double_cylindrical.png
+.. image:: ../resources/drawings/double_cylindrical.svg
   :width: 560
 
 This container implements a cylindrical vial (outer vial) which contains the medium, with no index-matching bath. 
@@ -363,7 +363,7 @@ dielectric interfaces. It takes the following parameters:
 Custom vial (``custom``)
 ^^^^^^^^^^^^^^^^^^^^^^^^
 
-.. image:: ../resources/vials/custom.png
+.. image:: ../resources/drawings/custom.svg
   :width: 480
 
 This container implements a custom shaped vial which

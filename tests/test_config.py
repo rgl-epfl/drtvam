@@ -211,6 +211,31 @@ def test_lens_optimization(tmp_path):
     assert metrics[0] == pytest.approx(metrics[1], rel=1e-2)
 
 
+@pytest.mark.parametrize("options", [{}, {'fast_mode': False, 'spp': 2}])
+def test_efficiencies(options, tmp_path, capsys):
+    """The pixels which do not see the target only change the total efficiency"""
+    results = []
+    for resx, radon in ((80, False), (120, False), (80, True)):
+        optimize(MINIMAL | {'projector': {'pixel_size': 0.05} | SMALL | {'resx': resx}, 'output': str(tmp_path), 'n_steps': 8,
+                            'filter_radon': radon} | options)
+        with open(tmp_path / 'output_metrics.json') as f:
+            metrics = json.load(f)
+        assert metrics['efficiency'] == metrics['total_efficiency'] < metrics['pattern_efficiency'] < 1
+        results.append((metrics['pattern_efficiency'], metrics['total_efficiency'], metrics['numerical_absorbed_dose_per_cubicmeter']))
+    small, large, filtered = np.array(results)
+    assert large[0] == pytest.approx(small[0], rel=0.05) and large[1] == pytest.approx(small[1] * 80 / 120, rel=0.05)
+    assert filtered == pytest.approx(small, rel=0.1)
+    text = capsys.readouterr().out
+    assert "Pattern efficiency ρ" in text and "Total efficiency η" in text and "All others are disabled" in text
+
+
+def test_filter_corner():
+    square = {'vial': {'type': 'square', 'w_int': 14, 'w_ext': 16, 'medium': MEDIUM}}
+    assert complete_config(MINIMAL | square | {'filter_corner': {'radius': 0.2}})['filter_corner'] == {'dist': 8, 'radius': 0.2}
+    assert complete_config(MINIMAL | square | {'filter_corner': {'dist': 7}})['filter_corner'] == {'dist': 7}
+    assert 'filter_corner' not in complete_config(MINIMAL | square)
+
+
 def test_index_matched_without_ior():
     config = MINIMAL | {'vial': {'type': 'index_matched', 'r': 7, 'medium': {'extinction': 0.1}}}
     mi.load_dict(load_scene(config))

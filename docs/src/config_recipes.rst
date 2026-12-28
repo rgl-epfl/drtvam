@@ -87,6 +87,9 @@ Replace the whole section ``vial``. All types are described in :doc:`plugin_refe
 
 **Index matching bath:** a round vial in a bath, for example in glycerol. The type stays ``cylindrical``, and ``ior_surrounding`` is the refractive index of the bath:
 
+.. image:: resources/drawings/cylindrical.svg
+  :width: 420
+
 .. code-block:: json
 
     "vial": {
@@ -100,7 +103,13 @@ Replace the whole section ``vial``. All types are described in :doc:`plugin_refe
 The type ``index_matched`` ignores all surfaces, so it is only an approximation.
 
 **Square cuvette:** ``w_int`` and ``w_ext`` are the inner and the outer width. ``filter_corner`` is optional. It avoids light through the corners, because they are
-round in reality (``dist`` is half of ``w_ext``):
+round in reality, see :ref:`config_filter_corner`:
+
+.. image:: resources/drawings/square.svg
+  :width: 420
+
+.. image:: resources/drawings/filter_corner.svg
+  :width: 300
 
 .. code-block:: json
 
@@ -110,9 +119,12 @@ round in reality (``dist`` is half of ``w_ext``):
         "w_ext": 12,
         "medium": {"ior": 1.4849, "extinction": 0.054}
     },
-    "filter_corner": {"dist": 6, "radius": 0.2}
+    "filter_corner": {"radius": 0.2}
 
 **Two cylinders:** the resin is between an outer vial and an inner vial. The inner vial is filled with something else, here with water:
+
+.. image:: resources/drawings/double_cylindrical.svg
+  :width: 560
 
 .. code-block:: json
 
@@ -131,6 +143,9 @@ round in reality (``dist`` is half of ``w_ext``):
 If you set ``max_depth``, use at least 7: the light passes six surfaces before it reaches the resin behind the inner vial. The default is 8 for this vial.
 
 **Any other shape:** two ``.ply`` meshes for the outer and the inner surface. All normals have to point outwards, and z is the axis of rotation:
+
+.. image:: resources/drawings/custom.svg
+  :width: 480
 
 .. code-block:: json
 
@@ -233,6 +248,9 @@ The light of an LED is not perfectly parallel, so the image is only sharp in the
 
 **Telecentric:** the image has the same size at each distance, for example after a 4f system with an LED:
 
+.. image:: resources/drawings/telecentric.svg
+  :width: 760
+
 .. code-block:: json
 
     "projector": {
@@ -247,6 +265,9 @@ The light of an LED is not perfectly parallel, so the image is only sharp in the
 
 **Lens:** the image becomes larger with the distance, like for a common video projector. ``pixel_size`` is the size in the focal plane:
 
+.. image:: resources/drawings/single_lens.svg
+  :width: 600
+
 .. code-block:: json
 
     "projector": {
@@ -259,6 +280,7 @@ The light of an LED is not perfectly parallel, so the image is only sharp in the
     "spp": 16,
     "filter_radon": true
 
+- The figures show a 1:1 imaging, so ``pixel_size`` is the size of a pixel of the DMD. See :ref:`config_projector` for all parameters.
 - The numerical aperture is about ``aperture_radius / focus_distance``, here 0.027.
 - If ``focus_distance`` and ``distance`` are the same, the focus is at the axis of rotation (without refraction).
 - ``spp`` should be at least 10 (see :ref:`config_spp`), because the rays have random positions in the aperture. The fast mode is switched off automatically.
@@ -361,8 +383,8 @@ needs the least memory.
 The offset is the top left corner of the rectangle. The axis of rotation is always in the center of the full image, so the offsets of a centered rectangle are
 (1920 - 400) / 2 = 760 and (1080 - 400) / 2 = 340. With the default offset of 0, the rectangle would be in the corner.
 
-The optimization is as fast as with small patterns, but 400 full patterns need 3.3 GB of memory when they are saved. The ``efficiency`` in the results is lower,
-because the black pixels outside of the rectangle are included.
+The optimization is as fast as with small patterns, but 400 full patterns need 3.3 GB of memory when they are saved. The :ref:`total efficiency <efficiency>` in the results
+is lower, because the black pixels outside of the rectangle are included. The pattern efficiency does not change.
 
 .. _recipe_contrast:
 
@@ -375,7 +397,7 @@ robust, but the patterns are darker on average, so the print takes longer:
 
     "loss": {"tl": 0.7, "tu": 0.9}
 
-For a benchy of 4 mm with 200 voxels per side, and 40 steps. The IoU is 1.0 for all of them:
+For a benchy of 4 mm, and 40 steps. The IoU is 1.0 for all of them:
 
 .. list-table::
     :widths: 20 20 30 30
@@ -383,30 +405,31 @@ For a benchy of 4 mm with 200 voxels per side, and 40 steps. The IoU is 1.0 for 
 
     * - ``tl``
       - ``tu``
-      - Pattern efficiency
+      - Pattern efficiency ρ
       - Gap of the dose
     * - 0.9
       - 0.95
-      - 0.96%
-      - 0.10
-    * - 0.8
-      - 0.95
-      - 0.67%
-      - 0.17
+      - 6.4%
+      - 0.08
+    * - 0.8 (default)
+      - 0.95 (default)
+      - 4.6%
+      - 0.16
     * - 0.8
       - 0.9
-      - 0.81%
-      - 0.13
+      - 5.5%
+      - 0.11
     * - 0.7
       - 0.9
-      - 0.37%
-      - 0.22
+      - 2.5%
+      - 0.20
     * - 0.6
       - 0.9
-      - 0.23%
-      - 0.26
+      - 1.6%
+      - 0.25
 
-*Pattern efficiency* is the mean value of the patterns divided by their maximum. The printing time is proportional to 1 / efficiency, if the dose is the same.
+*Pattern efficiency* is the mean brightness of the pixels which see the object, divided by the maximum, see :ref:`efficiency`. The printing time is roughly proportional to
+1 / efficiency, if the dose is the same.
 *Gap* is the difference between the dose of the object (lowest 1%) and of the volume around it (highest 1%).
 
 **Shorter print:** a few very bright pixels reduce the efficiency. ``max_pattern_value`` limits them:
@@ -416,7 +439,7 @@ For a benchy of 4 mm with 200 voxels per side, and 40 steps. The IoU is 1.0 for 
     "projector": {"pixel_size": 0.02, "max_pattern_value": 1.0}
 
 The right value depends on the object and on the resin. Run the optimization once without a limit, and read ``max_intensity_pattern`` in ``output_metrics.json``. Then use for
-example half of it, and check that the histogram is still good. For a small plate with a hole, half of the maximum increased the efficiency from 10% to 21%, with the same IoU
+example half of it, and check that the histogram is still good. For a small plate with a hole, half of the maximum increased the total efficiency from 10% to 21%, with the same IoU
 of 1.0. See :ref:`sparsity_tips`.
 
 .. _recipe_surface:
@@ -481,6 +504,6 @@ Use ``-Dkey=value`` in a loop of the shell, with another output directory for ea
     done
 
     # Compare the results
-    grep -E '"(iou|efficiency)"' results/*/output_metrics.json
+    grep -E '"(iou|pattern_efficiency)"' results/*/output_metrics.json
 
 Each output directory contains ``opt_config.json`` with the values which were used.

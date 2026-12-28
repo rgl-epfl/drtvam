@@ -19,37 +19,42 @@ or in the command line:
 For example, a benchy with a size of 4 mm and the default options (400 patterns, ``tl`` = 0.8, ``tu`` = 0.95, extinction of 0.054 / mm) and 40 steps:
 
 .. list-table::
-    :widths: 24 20 16 20 20
+    :widths: 22 18 18 12 14 16
     :header-rows: 1
 
     * - ``max_pattern_value``
-      - Pattern efficiency
+      - Pattern efficiency ρ
+      - Total efficiency η
       - IoU
       - Gap in the histogram
       - Printing time
     * - no limit (the maximum is 0.79)
+      - 4.6%
       - 0.7%
       - 1.0
       - 0.16
       - 1x
     * - 0.4
+      - 9.2%
       - 1.5%
       - 1.0
       - 0.16
       - 2.0x shorter
     * - **0.2**
+      - **18%**
       - **2.9%**
       - **1.0**
       - **0.15**
       - **4.1x shorter**
     * - 0.1
+      - 37%
       - 5.9%
       - 1.0
       - 0.12
       - 8.5x shorter
 
 The *gap* is the distance between the dose of the object and the void (between the 1% and the 99% percentile). A larger gap makes the print
-more tolerant to errors.
+more tolerant to errors. See :ref:`below <efficiency>` for the two efficiencies.
 
 Which value should I use?
 -------------------------
@@ -78,32 +83,70 @@ This is because the DMD has a certain power per pixel available. If there is a s
 pixels are dimmed relative to this pixel. Hence, we desire patterns which are more homogeneous in brightness and do not have very bright spots.
 In mathematical terms, this means that we want to reduce the sparsity of the patterns (i.e. remove the bright spots).
 
-We use two metrics to evaluate the patterns:
+.. _efficiency:
+
+Pattern efficiency and total efficiency
+---------------------------------------
+Dr.TVAM calculates three metrics for the patterns:
 
 .. list-table::
-    :widths: 25 25 50
+    :widths: 27 25 48
     :header-rows: 1
 
     * - Metric
       - In ``output_metrics.json``
       - Meaning
-    * - Pattern energy efficiency
-      - ``efficiency``
-      - How much of the available light is projected
+    * - Pattern efficiency :math:`\rho`
+      - ``pattern_efficiency``
+      - How bright are the pixels **which see the object**?
+    * - Total efficiency :math:`\eta`
+      - ``total_efficiency``
+      - How much of the light of **all pixels of the DMD** is used?
     * - Normalized threshold
       - ``best_threshold_normalized``
       - How much dose the resin gets if the brightest pixel has a value of 1
 
-**Pattern energy efficiency** is the ratio of the projected intensity and the total available intensity of the DMD.
-The total available intensity is 1 times the number of pixels of all patterns (horizontal times vertical times angles).
-The projected intensity is the sum of all pattern values divided by the maximum pattern value.
+Both efficiencies compare the energy of the pixels with the energy if all of them had the maximum brightness, which is the brightest pixel :math:`\max(p)` of all patterns:
 
 .. math::
 
-   \text{Pattern Energy Efficiency} = \frac{\frac{\sum_{p \in \text{patterns}} p}{\text{max}(p)}}{N_{\text{pixels}}}
+   \rho = \frac{\sum_{i \in \text{seen}} p_i}{N_\text{seen} \cdot \max(p)}, \qquad
+   \eta = \frac{\sum_{i \in \text{all}} p_i}{N_\text{all} \cdot \max(p)}
 
-This metric is good to evaluate how much energy is projected. However, the efficiency is also higher if wasteful intensity is projected into
-the void.
+- *seen* are all pixels whose rays reach the object. :math:`N_\text{seen}` is their number in all patterns.
+- *all* are all pixels of the DMD in all patterns, :math:`N_\text{all}` = ``resx`` * ``resy`` * ``n_patterns``.
+
+100% means that all of these pixels have the maximum brightness all the time.
+
+**Which one should I use?**
+
+- :math:`\rho` **describes the quality of the patterns.** It does not depend on the size of the DMD. Use it to compare different patterns, thresholds, objects or printers.
+- :math:`\eta` **describes how much of the available light power is used.** It also includes the dark pixels around the object, so it is lower for a small object on a large DMD. It is
+  needed to calculate the :ref:`energy dose <energy_dose_estimation>`.
+
+For example, the same benchy with two sizes of the DMD:
+
+.. list-table::
+    :widths: 28 32 20 20
+    :header-rows: 1
+
+    * - DMD
+      - Pixels which see the object
+      - :math:`\rho`
+      - :math:`\eta`
+    * - 400 x 400
+      - 16%
+      - 4.8%
+      - 0.77%
+    * - 1024 x 768
+      - 3%
+      - 4.8%
+      - 0.16%
+
+A larger efficiency is not always better: light which is absorbed outside of the object also increases it. So always check the histogram, too.
+
+Before version 0.10, only the total efficiency was calculated. It was called ``efficiency`` or *pattern energy efficiency*, also in the older figures on this page. ``efficiency`` in
+``output_metrics.json`` still exists, and is the same as ``total_efficiency``. In this file, all of them are fractions between 0 and 1. The messages and the histogram show percent.
 
 **Normalized threshold** is the best threshold (for example 0.9) divided by the maximum pixel value of the patterns.
 It is an abstract quantity which depends on many parameters, so the absolute value has no meaning. But if you only compare different
@@ -113,7 +156,7 @@ and hence proportional to the printing time.
 Simple example with low efficiency
 ----------------------------------
 This example has a very low ``tl`` of 0.6, i.e. a high contrast.
-We can see that the patterns are very sparse and have bright spots. This leads to a low energy efficiency of only 0.94%.
+We can see that the patterns are very sparse and have bright spots. This leads to a low total efficiency of only 0.94%.
 
 .. raw:: html
 
@@ -155,52 +198,52 @@ The same example with ``max_pattern_value``, calculated with Dr.TVAM 0.10:
     :header-rows: 1
 
     * - ``max_pattern_value``
-      - Pattern efficiency
+      - Total efficiency η
       - IoU
       - Gap
       - Normalized threshold
     * - no limit (the maximum is 1.2)
-      - 0.0096
+      - 0.96%
       - 1.0
       - 0.27
       - 0.63
     * - 1
-      - 0.0117
+      - 1.2%
       - 1.0
       - 0.27
       - 0.76
     * - 0.5
-      - 0.0234
+      - 2.3%
       - 1.0
       - 0.27
       - 1.52
     * - 0.3
-      - 0.0391
+      - 3.9%
       - 1.0
       - 0.26
       - 2.50
     * - 0.2
-      - 0.0590
+      - 5.9%
       - 1.0
       - 0.22
       - 3.74
     * - 0.15
-      - 0.0795
+      - 8.0%
       - 1.0
       - 0.20
       - 4.99
     * - 0.1
-      - 0.1230
+      - 12%
       - 0.9999
       - 0.15
       - 7.49
     * - 0.07
-      - 0.1849
+      - 18%
       - 0.998
       - 0.11
       - 10.5
     * - 0.05
-      - 0.2638
+      - 26%
       - 0.965
       - 0.03
       - 14.7
@@ -212,7 +255,7 @@ So a limit of 0.1 needs 12x less light than no limit. A limit of 0.05 is too low
 Simple example with different thresholds
 ----------------------------------------
 Another way to reduce the sparsity of the patterns is to increase the lower threshold ``tl``, which unfortunately decreases the contrast.
-In this case, ``tl`` = 0.8 instead of 0.6 already has a better energy efficiency of 4.22%.
+In this case, ``tl`` = 0.8 instead of 0.6 already has a better total efficiency of 4.22%.
 
 We can run the command:
 
@@ -230,36 +273,42 @@ We can run the command:
 The benchy with a size of 4 mm from the top of this page, without a limit:
 
 .. list-table::
-    :widths: 20 20 20 20 20
+    :widths: 14 14 18 18 18 18
     :header-rows: 1
 
     * - ``tl``
       - ``tu``
-      - Pattern efficiency
+      - Pattern efficiency ρ
+      - Total efficiency η
       - Gap in the histogram
       - Printing time
     * - 0.9
       - 0.95
+      - 6.4%
       - 1.0%
       - 0.08
       - 0.7x
     * - 0.8
       - 0.9
+      - 5.5%
       - 0.9%
       - 0.11
       - 0.8x
     * - 0.8 (default)
       - 0.95 (default)
+      - 4.6%
       - 0.7%
       - 0.16
       - 1x
     * - 0.7
       - 0.9
+      - 2.5%
       - 0.4%
       - 0.20
       - 1.8x
     * - 0.6
       - 0.9
+      - 1.6%
       - 0.25%
       - 0.25
       - 2.5x
@@ -362,7 +411,7 @@ weight_sparsity=40.0
 
 Overall results
 ~~~~~~~~~~~~~~~
-As we can see, increasing the sparsity weight improves the energy efficiency and the normalized threshold significantly. The higher the
+As we can see, increasing the sparsity weight improves the total efficiency and the normalized threshold significantly. The higher the
 sparsity weight, the more homogeneous the patterns become.
 In this scenario, the sparsity weight of 5.0 is a good trade-off between histogram separation and sparsity.
 Only for high values like 10.0 or 40.0, the pattern quality degrades slightly (IoU of 0.995 and 0.943).
@@ -371,24 +420,24 @@ That means the final print will require 10x less laser power (or printing time),
 laser power to absorbed dose.
 
 +------------------+------+-----------------+------------------------+
-| weight_sparsity  | tl   | pattern energy  | normalized threshold   |
+| weight_sparsity  | tl   | total           | normalized threshold   |
 |                  |      | efficiency      |                        |
 +==================+======+=================+========================+
-| 0.0              | 0.6  | 0.0094          | 0.274                  |
+| 0.0              | 0.6  | 0.94%           | 0.274                  |
 +------------------+------+-----------------+------------------------+
-| 0.1              | 0.6  | 0.0373          | 1.026                  |
+| 0.1              | 0.6  | 3.73%           | 1.026                  |
 +------------------+------+-----------------+------------------------+
-| 0.5              | 0.6  | 0.0568          | 1.546                  |
+| 0.5              | 0.6  | 5.68%           | 1.546                  |
 +------------------+------+-----------------+------------------------+
-| 1.0              | 0.6  | 0.0688          | 1.842                  |
+| 1.0              | 0.6  | 6.88%           | 1.842                  |
 +------------------+------+-----------------+------------------------+
-| 5.0              | 0.6  | 0.1059          | 2.723                  |
+| 5.0              | 0.6  | 10.6%           | 2.723                  |
 +------------------+------+-----------------+------------------------+
-| 10.0             | 0.6  | 0.1264          | 3.256                  |
+| 10.0             | 0.6  | 12.6%           | 3.256                  |
 +------------------+------+-----------------+------------------------+
-| 40.0             | 0.6  | 0.1701          | 4.418                  |
+| 40.0             | 0.6  | 17%             | 4.418                  |
 +------------------+------+-----------------+------------------------+
-| 0.0              | 0.8  | 0.0422          | 1.121                  |
+| 0.0              | 0.8  | 4.22%           | 1.121                  |
 +------------------+------+-----------------+------------------------+
 
 What else?

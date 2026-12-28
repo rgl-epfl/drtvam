@@ -33,7 +33,7 @@ which the object absorbs:
 Specific example
 ----------------
 
-Looking at this histogram, we can find the value ``Target dose = 33954 1/m^3``.
+Looking at this histogram (from an older version of Dr.TVAM), we can find the value ``Target dose = 33954 1/m^3``.
 
 In this case, our projector has a size of ``400x400 pixels`` and the total power is ``100mW``. The printing time is ``10s``.
 
@@ -52,7 +52,7 @@ Important notes
   and measure the power of this region if it is fully on.
 - **All lengths in the configuration have to be in mm**, because the dose is converted to 1/m³.
 - **Set the physically correct attenuation coefficient** (``extinction``) in the configuration file.
-- If the printing time is too long, see the :ref:`tutorial <sparsity_tips>` to increase the energy efficiency of your patterns.
+- If the printing time is too long, see the :ref:`tutorial <sparsity_tips>` to increase the efficiency of your patterns.
 
 Why energy per volume?
 ----------------------
@@ -71,8 +71,8 @@ non-trivial way. Instead, we need the specific physical parameters (attenuation 
 
 In principle, the steps are:
 
-1. For the set of patterns, we know the :ref:`energy efficiency <sparsity_tips>`. This is the fraction of the available projection power
-   that is actually projected into the resin. Note that not all of this energy is used for the polymerization of the target, as some light
+1. For the set of patterns, we know the :ref:`total efficiency <efficiency>` :math:`\eta`. This is the fraction of the available projection power of
+   all pixels that is actually projected into the resin. Note that not all of this energy is used for the polymerization of the target, as some light
    is transmitted and some light is absorbed in void voxels.
 2. With Dr.TVAM, we know which fraction of the projected energy is absorbed in the object voxels.
 3. The product of both is divided by the total volume of the object voxels. This is the *Target dose*: the average absorbed fraction of the

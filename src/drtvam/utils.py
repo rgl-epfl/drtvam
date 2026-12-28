@@ -27,7 +27,23 @@ def wasserstein_distance_volumes(target, vol):
     return wasserstein_distance(p, q)
 
 
-def calculate_absorbed_dose(config, pattern_efficiency, target, vol, patterns):
+def pattern_efficiencies(patterns, visible):
+    """
+    How much light of the DMD is used, if the brightest pixel of all patterns has the maximum brightness?
+
+    Returns the pattern efficiency, which only considers the pixels which see the target (their indices are `visible`), and the total
+    efficiency, which considers all pixels of all patterns.
+    """
+    patterns = np.asarray(patterns)
+    maximum = patterns.max()
+    if maximum <= 0:
+        return 0., 0.
+    seen = patterns.ravel()[visible]
+    pattern_efficiency = seen.mean(dtype=np.float64) / maximum if len(seen) > 0 else 0.
+    return float(pattern_efficiency), float(patterns.mean(dtype=np.float64) / maximum)
+
+
+def calculate_absorbed_dose(config, total_efficiency, target, vol, patterns):
     pixel = pixel_size(config["projector"])
 
     # projected intensity in drtvam units
@@ -52,8 +68,8 @@ def calculate_absorbed_dose(config, pattern_efficiency, target, vol, patterns):
 
     # needs need to be multiplied with total power of DMD times printing_time
     # to obtain J/m^3. Right now the units are 1/m^3
-    absorbed_dose = pattern_efficiency * ratio / total_voxel_volume_target
-    return absorbed_dose
+    absorbed_dose = total_efficiency * ratio / total_voxel_volume_target
+    return float(np.asarray(absorbed_dose).item())
 
 
 def bhattacharyya_distance_coefficient(target, vol):
@@ -155,7 +171,8 @@ def _power_of_ten(value, _):
     return "10" + str(round(exponent)).translate(str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹"))
 
 
-def save_histogram(vol, target, filename, efficiency, iou, thresholds, best_threshold, best_threshold_normalized, dose):
+def save_histogram(vol, target, filename, pattern_efficiency, total_efficiency, iou, thresholds, best_threshold, best_threshold_normalized,
+                   dose):
     # Set font to Computer Modern and increase size
     plt.rcParams['font.size'] = 16
     plt.rcParams['axes.labelsize'] = 18
@@ -175,8 +192,8 @@ def save_histogram(vol, target, filename, efficiency, iou, thresholds, best_thre
 
     plt.xlim([0, 1.2])
 
-    plt.title("Pattern energy efficiency = {:.4f}, IoU = {:.4f} at threshold = {:.3f}\nTarget dose = {:.3f} m⁻³".format(
-        efficiency, iou, thresholds[best_threshold], dose), pad=20)
+    plt.title(f"Pattern efficiency ρ = {pattern_efficiency:.2%}, total efficiency η = {total_efficiency:.2%}\n"
+              f"IoU = {iou:.4f} at threshold = {thresholds[best_threshold]:.3f}, target dose = {dose:.0f} m⁻³", pad=20)
 
     plt.yscale('log')
     plt.gca().yaxis.set_major_formatter(_power_of_ten)

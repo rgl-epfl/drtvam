@@ -134,8 +134,8 @@ are:
       - Upper bound on the pattern values during optimization. After
         every optimization step, the pattern values are clipped to
         ``[0, max_pattern_value]``. Lowering it limits the peak intensity of the
-        patterns, which reduces their sparsity, increases their energy
-        efficiency and hence can help reduce the printing time.
+        patterns, which reduces their sparsity, increases their
+        :ref:`efficiency <efficiency>` and hence can help reduce the printing time.
         By default, only negative values are clipped.
 
 .. warning::
@@ -210,6 +210,9 @@ Below, we detail the three types of projectors available in Dr.TVAM.
 Collimated Projector (``collimated``)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+.. image:: ../resources/drawings/collimated.svg
+  :width: 480
+
 This plugin models a perfectly collimated projector, i.e. the light rays are
 parallel to each other. It requires the following additional parameters:
 
@@ -253,6 +256,9 @@ Example usage within `config.json`:
 
 Telecentric Projector (``telecentric``)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+.. image:: ../resources/drawings/telecentric.svg
+  :width: 760
 
 This plugin implements a telecentric projector with an aperture. 
 For an ``aperture_radius = 0`` it simplifies to the ``collimated`` projector.
@@ -312,6 +318,9 @@ Increase ``spp`` for this (``spp_grad`` and ``spp_ref`` follow automatically), a
 
 Lens Projector (``lens``)
 ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+.. image:: ../resources/drawings/single_lens.svg
+  :width: 600
 
 This plugin implements a projector with a spherical lens, and an aperture. It
 requires the following additional parameters, and the ``distance`` has to be

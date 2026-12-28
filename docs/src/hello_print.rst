@@ -51,6 +51,9 @@ Create a new folder with the :download:`3D Benchy <resources/benchy.ply>` and th
 
 All lengths are in mm. These are the values which Dr.TVAM cannot know:
 
+.. image:: resources/drawings/cylindrical.svg
+  :width: 420
+
 - ``target``: the 3D model, and the length of its longest side. The boat is scaled such that it is 4 mm long, and it is in the center of the vial.
 - ``vial``: a round glass vial with an inner radius of 7 mm and an outer radius of 8 mm, so the glass has a thickness of 1 mm.
 - ``medium``: the resin in the vial. It has a refractive index (``ior``) of 1.4849, and an extinction coefficient of 0.054 1/mm. It describes how fast the light gets
@@ -63,10 +66,14 @@ All lengths are in mm. These are the values which Dr.TVAM cannot know:
   materials. The vial is surrounded by air (``ior_surrounding`` is 1).
 - The resin absorbs light without scattering (``albedo`` is 0).
 - The projector is ``collimated``, which means that it emits parallel rays. It shows 400 patterns with 400 x 400 pixels during one rotation, so the image is 8 mm x 8 mm.
+  For other projectors, see :ref:`config_projector`.
 - The ``sensor`` is the grid of voxels in which the dose is calculated. A voxel is as large as a pixel, and the volume is 10% larger than the boat.
 - The ``loss`` defines the goal of the optimization: the voxels of the object should receive a dose between ``tu`` = 0.95 and 1. All others should stay below
   ``tl`` = 0.8.
 - The optimization has 25 steps (``n_steps``), and uses the :ref:`fast mode <fast_mode>`.
+
+.. image:: resources/drawings/collimated.svg
+  :width: 480
 
 See :ref:`config_recipes` to change this for your setup.
 
@@ -91,10 +98,13 @@ On an NVIDIA RTX 3060, it takes about 6 seconds. The first run is slower, becaus
 
     Automatic size of 'sensor': 114 x 176 x 220 voxels, 2.28 x 3.52 x 4.4
     Using the fast mode.
+    Searching the pixels which see the target ...
+    10.2 of 64 million pixels see the target (16%).
     Optimizing patterns...
     100%|██████████████████████████████| 25/25 [00:02<00:00,  8.91it/s, loss=[0.44885176]]
     Rendering final state...
-    Pattern efficiency 0.0076
+    Pattern efficiency ρ: 4.76% (only the pixels which see the target)
+    Total efficiency η:   0.76% (all pixels of the DMD)
     Finding threshold for best IoU ...
     100%|██████████████████████████████| 100/100 [00:00<00:00, 626.08it/s]
     Best IoU: 1.0000
@@ -105,7 +115,8 @@ On an NVIDIA RTX 3060, it takes about 6 seconds. The first run is slower, becaus
 
 - **IoU** (intersection over union) compares the printed object with the target. 1 is a perfect print.
 - **Best threshold:** the resin has to become solid at this dose to reach this IoU.
-- **Pattern efficiency:** how much of the available light is used, see :ref:`sparsity_tips`.
+- **Pattern efficiency ρ:** how bright the pixels are which see the object, compared to the brightest one. A higher value means a shorter print.
+- **Total efficiency η:** the same for all pixels of the DMD, also the dark ones around the object. See :ref:`efficiency`.
 
 If there is a warning, see :ref:`common_mistakes`.
 
@@ -156,7 +167,7 @@ All files are in the same folder as the configuration file. Use ``-Doutput=anoth
     * - ``target.exr``, ``target.npy``
       - The voxels of the target. This is what we want to get if we apply the threshold to the dose.
     * - ``histogram.png``, ``histogram.pdf``
-      - The histogram from above, with the efficiency, the IoU, and the :ref:`target dose <energy_dose_estimation>`
+      - The histogram from above, with both :ref:`efficiencies <efficiency>`, the IoU, and the :ref:`target dose <energy_dose_estimation>`
     * - ``output_metrics.json``
       - The numbers of the histogram and some more
     * - ``opt_config.json``

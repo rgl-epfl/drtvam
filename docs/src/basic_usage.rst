@@ -167,7 +167,7 @@ The container, in the section ``vial``. Choose the ``type`` of your vial:
     * - :ref:`index_matched <config_vial_index_matched>`
       - Idealized round vial without any refraction
 
-.. image:: resources/vials/side.png
+.. image:: resources/drawings/side.svg
   :width: 330
 
 The z-axis is the axis of rotation, and (0, 0, 0) is the center of the vial. By default, the target is there. The other figures show the vial from the top. See
@@ -179,7 +179,7 @@ Round vial: cylindrical
 ~~~~~~~~~~~~~~~~~~~~~~~
 The default, so ``type`` is optional.
 
-.. image:: resources/vials/cylindrical.png
+.. image:: resources/drawings/cylindrical.svg
   :width: 420
 
 .. code-block:: json
@@ -230,7 +230,7 @@ The default, so ``type`` is optional.
 
 Cuvette: square
 ~~~~~~~~~~~~~~~
-.. image:: resources/vials/square.png
+.. image:: resources/drawings/square.svg
   :width: 420
 
 .. code-block:: json
@@ -242,7 +242,8 @@ Cuvette: square
         "ior": 1.5,
         "ior_surrounding": 1.0,
         "medium": {"ior": 1.4849, "extinction": 0.054}
-    }
+    },
+    "filter_corner": {"radius": 0.2}
 
 .. list-table::
     :widths: 24 12 18 46
@@ -277,7 +278,12 @@ Cuvette: square
       - 100
       - Height of the vial, centered at z = 0. The resin fills 90% of it.
 
-Real cuvettes have round corners. Use :ref:`filter_corner <config_filter_corner>` to avoid light through them.
+**Also use** ``filter_corner``. The corners of a real cuvette are round, so the light through them does not arrive where it is calculated. This option disables all pixels whose rays hit the
+vial closer to a corner than ``radius``. It is at the top level of the configuration, and not a part of ``vial``. See :ref:`config_filter_corner`.
+
+.. image:: resources/drawings/filter_corner.svg
+  :width: 300
+
 
 .. _config_vial_double:
 
@@ -285,7 +291,7 @@ Two round vials: double_cylindrical
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 The resin is between an outer and an inner vial. The inner vial contains something else, for example air or water.
 
-.. image:: resources/vials/double_cylindrical.png
+.. image:: resources/drawings/double_cylindrical.svg
   :width: 560
 
 .. code-block:: json
@@ -346,7 +352,7 @@ Any other shape: custom
 ~~~~~~~~~~~~~~~~~~~~~~~
 Two meshes describe the outer and the inner surface.
 
-.. image:: resources/vials/custom.png
+.. image:: resources/drawings/custom.svg
   :width: 480
 
 .. code-block:: json
@@ -397,7 +403,7 @@ Without refraction: index_matched
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 An idealized round vial in a perfect index matching bath. The light passes the surface without refraction and reflection.
 
-.. image:: resources/vials/index_matched.png
+.. image:: resources/drawings/index_matched.svg
   :width: 420
 
 .. code-block:: json
@@ -494,7 +500,43 @@ Objects in the resin: occlusions
 
 Projector
 ---------
-The projector and its rotation, in the section ``projector``. See :ref:`projector` for all details.
+The projector and its rotation, in the section ``projector``. Choose the ``type`` of your optical system:
+
+.. list-table::
+    :widths: 30 70
+    :header-rows: 1
+
+    * - ``type``
+      - Projector
+    * - :ref:`collimated <config_projector_collimated>` (default)
+      - Parallel rays, for example a laser
+    * - :ref:`telecentric <config_projector_telecentric>`
+      - Two lenses (4f system), for example with an LED. The size of the image is the same at each distance.
+    * - :ref:`lens <config_projector_lens>`
+      - One lens. The image becomes larger with the distance.
+
+**The figures show a 1:1 imaging:** the image in the printing plane has the same size as the DMD, so ``pixel_size`` is the size of a pixel of the DMD. For another imaging, multiply
+it with the magnification. The printing plane goes through the axis of rotation. The drawings are from the top, and do not show the refraction of the vial.
+
+Lenses invert the image. The patterns of Dr.TVAM are the image in the printing plane, so you may have to flip them for your DMD.
+
+See :ref:`projector` for the Python classes, and :ref:`projector_calibration` to measure the parameters of a real projector.
+
+.. _config_projector_collimated:
+
+Parallel light: collimated
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+The default, so ``type`` is optional. All rays are parallel, and the image is sharp everywhere.
+
+.. image:: resources/drawings/collimated.svg
+  :width: 480
+
+.. code-block:: json
+
+    "projector": {
+        "type": "collimated",
+        "pixel_size": 0.02
+    }
 
 .. list-table::
     :widths: 22 14 18 46
@@ -504,14 +546,129 @@ The projector and its rotation, in the section ``projector``. See :ref:`projecto
       - Type
       - Default
       - Description
-    * - ``type``
-      - text
-      - ``"collimated"``
-      - ``collimated`` (parallel rays, e.g. a laser), ``telecentric`` (parallel, but blurred out of the focus) or ``lens`` (perspective).
     * - ``pixel_size``
       - length
       - **required**
-      - Size of a pixel at the vial, for ``lens`` in the focal plane.
+      - Size of a pixel in the vial. With a 1:1 imaging, it is the size of a pixel of the DMD.
+    * - ``distance``
+      - length
+      - automatic: outside of the vial
+      - Distance to the axis of rotation. It has no influence, as long as it is outside of the vial.
+
+This is the only projector which is supported by the :ref:`fast mode <fast_mode>`.
+
+.. _config_projector_telecentric:
+
+Two lenses: telecentric
+~~~~~~~~~~~~~~~~~~~~~~~
+The DMD is imaged with two lenses and an aperture between them (double telecentric system, or 4f system). The cones of all pixels are parallel to each other, so the size of the image does
+not change with the distance. But the image is only sharp in the focal plane.
+
+.. image:: resources/drawings/telecentric.svg
+  :width: 760
+
+.. code-block:: json
+
+    "projector": {
+        "type": "telecentric",
+        "pixel_size": 0.02,
+        "aperture_radius": 4,
+        "focus_distance": 150,
+        "distance": 150
+    },
+    "spp": 16
+
+.. list-table::
+    :widths: 22 14 18 46
+    :header-rows: 1
+
+    * - Key
+      - Type
+      - Default
+      - Description
+    * - ``pixel_size``
+      - length
+      - **required**
+      - Size of a pixel in the printing plane. With two lenses with the same focal length f, it is the size of a pixel of the DMD (1:1).
+    * - ``aperture_radius``
+      - length
+      - **required**
+      - Radius of the aperture between the lenses. The light cone of a pixel has the same radius at the second lens. A larger one causes more blur out of the focus.
+    * - ``focus_distance``
+      - length
+      - **required**
+      - Distance from the second lens to the focal plane, i.e. its focal length f
+    * - ``distance``
+      - length
+      - **required**
+      - Distance from the second lens to the axis of rotation. Use the same value as ``focus_distance`` to focus on the axis (without refraction).
+
+The numerical aperture is about ``aperture_radius`` / ``focus_distance``, here 4 / 150 = 0.027.
+
+.. _config_projector_lens:
+
+One lens: lens
+~~~~~~~~~~~~~~
+The DMD is imaged with a single lens. The image becomes larger with the distance, and it is only sharp in the focal plane. For a 1:1 imaging, both distances are twice the focal length of the
+lens.
+
+.. image:: resources/drawings/single_lens.svg
+  :width: 600
+
+.. code-block:: json
+
+    "projector": {
+        "type": "lens",
+        "pixel_size": 0.02,
+        "aperture_radius": 4,
+        "focus_distance": 150,
+        "distance": 150
+    },
+    "spp": 16
+
+.. list-table::
+    :widths: 22 14 18 46
+    :header-rows: 1
+
+    * - Key
+      - Type
+      - Default
+      - Description
+    * - ``pixel_size``
+      - length
+      - **required**
+      - Size of a pixel in the focal plane. With a 1:1 imaging, it is the size of a pixel of the DMD.
+    * - ``aperture_radius``
+      - length
+      - **required**
+      - Radius of the lens, or of the aperture at the lens. A larger one causes more blur out of the focus.
+    * - ``focus_distance``
+      - length
+      - **required**
+      - Distance from the lens to the focal plane. For a 1:1 imaging, it is 2 f, and not the focal length f.
+    * - ``distance``
+      - length
+      - **required**
+      - Distance from the lens to the axis of rotation. Use the same value as ``focus_distance`` to focus on the axis (without refraction).
+    * - ``fov``
+      - degrees
+      - from ``pixel_size``
+      - Horizontal field of view, can be used instead of ``pixel_size``. We recommend ``pixel_size``.
+
+For ``telecentric`` and ``lens``, ``spp`` should be at least 10 because the rays have random positions in the aperture, see :ref:`config_spp`.
+
+.. _config_projector_all:
+
+Options of all projectors
+~~~~~~~~~~~~~~~~~~~~~~~~~
+.. list-table::
+    :widths: 22 14 18 46
+    :header-rows: 1
+
+    * - Key
+      - Type
+      - Default
+      - Description
     * - ``n_patterns``
       - int
       - 400
@@ -545,24 +702,6 @@ The projector and its rotation, in the section ``projector``. See :ref:`projecto
       - number
       - 0
       - Has no effect at the moment.
-    * - ``distance``
-      - length
-      - automatic: outside of the vial
-      - Distance to the axis of rotation. It has no influence for ``collimated``, as long as it is outside of the vial. **Required** for ``lens`` and
-        ``telecentric``.
-    * - ``aperture_radius``
-      - length
-      - **required**
-      - Only for ``lens`` and ``telecentric``: radius of the aperture. A larger one causes more blur out of the focus.
-    * - ``focus_distance``
-      - length
-      - **required**
-      - Only for ``lens`` and ``telecentric``: distance from the projector to the focal plane. If it is equal to ``distance``, the focus is at the axis of
-        rotation (without refraction).
-    * - ``fov``
-      - degrees
-      - from ``pixel_size``
-      - Only for ``lens``: horizontal field of view, can be used instead of ``pixel_size``. We recommend ``pixel_size``.
     * - ``patterns``
       - text
       - all pixels are 0
@@ -854,15 +993,20 @@ These are not in a section, but at the top level of the file.
 
 filter_corner
 ~~~~~~~~~~~~~
-The corners of a real square vial are round, so light which hits them is not predictable. This option does not use the pixels whose rays hit the vial close to a
-corner. Pixels which do not hit the vial are also disabled.
+For :ref:`square vials <config_vial_square>`. Their corners are round in reality, so light which hits them is not predictable. This option does not use the pixels whose rays hit the vial
+close to a corner. Pixels which do not hit the vial are also disabled.
+
+.. image:: resources/drawings/filter_corner.svg
+  :width: 300
 
 .. code-block:: json
 
-    "filter_corner": {"dist": 6, "radius": 0.2}
+    "filter_corner": {"radius": 0.2}
 
-- ``dist`` (length, **required**): the corners are at x = ±\ ``dist`` and y = ±\ ``dist``. Use half of ``w_ext``.
-- ``radius`` (length, default 0.1): all rays which hit the vial closer to the corner than this distance are not used.
+- ``radius`` (length, default 0.1): rays which hit the vial closer to a corner than this distance are not used. Use at least the radius of the round corners.
+- ``dist`` (length, default ``w_ext`` / 2): the corners are at x = ±\ ``dist`` and y = ±\ ``dist``. Only **required** for other types of vials.
+
+It is an own section at the top level of the configuration, and not a part of ``vial``. It can be combined with ``filter_radon``.
 
 .. _config_physical_model:
 

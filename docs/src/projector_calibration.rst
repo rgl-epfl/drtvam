@@ -182,7 +182,12 @@ This example shows how to calibrate a :ref:`real lens projector <lens_projector>
 The parameters for such a projector are ``resx``, ``resy``, ``fov`` (or ``pixel_size``), ``aperture_radius``, ``focus_distance`` and
 ``distance``.
 
-A sketch of the parameters is given in this figure.
+A sketch of the parameters is given in this figure. With a 1:1 imaging, ``focus_distance`` is twice the focal length of the lens:
+
+.. image:: resources/drawings/single_lens.svg
+  :width: 600
+
+The relation to the field of view:
 
 .. image:: resources/setup_lens_rays.png
   :width: 600
@@ -332,6 +337,10 @@ simulated traces to the experimental image in a couple of iterations. The result
 
 Calibration of a ``collimated`` projector
 -----------------------------------------
+
+.. image:: resources/drawings/collimated.svg
+  :width: 480
+
 The calibration of a collimated projector is trivial, as the only required property is the ``pixel_size`` of the projector in the image plane.
 This can be easily measured with a detector or ruler. The ``distance`` is not needed, because it has no influence.
 
@@ -339,6 +348,10 @@ This can be easily measured with a detector or ruler. The ``distance`` is not ne
 
 Calibration of a ``telecentric`` projector
 ------------------------------------------
+
+.. image:: resources/drawings/telecentric.svg
+  :width: 760
+
 The calibration of a telecentric projector is more work than the ``collimated`` projector, but less than the ``lens`` projector.
 In addition to the ``pixel_size``, the ``distance``, ``aperture_radius`` and ``focus_distance`` are required. These can be easily inferred from
 an experimentally captured image from the top (or bottom) through a vial filled with a medium.
