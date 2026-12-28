@@ -106,7 +106,7 @@ stripes. The final dose and the IoU do NOT show this problem, because they are c
 Please use the same size for both, or voxels which are 2, 3, ... times larger."""
 
 
-def check_memory(n_pixels, n_voxels, optimizer=None, limit=8.):
+def check_memory(n_pixels, n_voxels, optimizer=None, filter_radon=False, limit=8.):
     """
     Returns a message if the optimization needs a lot of memory (in GB), otherwise `None`.
 
@@ -119,8 +119,8 @@ def check_memory(n_pixels, n_voxels, optimizer=None, limit=8.):
     if memory <= limit:
         return None
     return (f"The optimization needs roughly {memory:.0f} GB of memory, for {n_pixels / 1e6:.0f} million active pixels and "
-            f"{n_voxels / 1e6:.0f} million voxels. If this is too much, use 'filter_radon' = true, fewer patterns, a smaller 'm' of the "
-            "optimizer, or larger pixels and voxels.")
+            f"{n_voxels / 1e6:.0f} million voxels. If this is too much, use {'' if filter_radon else repr('filter_radon') + ' = true, '}fewer patterns, a "
+            "smaller 'm' of the optimizer, or larger pixels and voxels.")
 
 
 def _check_voxels(config, sensor, projector):

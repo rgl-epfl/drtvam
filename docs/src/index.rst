@@ -39,7 +39,7 @@ same folder:
     drtvam config.json
 
 Everything else has a default. For example, the vial is made of glass with a refractive index of 1.5 (``"ior"`` in ``"vial"``).
-After about 6 seconds on an NVIDIA RTX 3060, ``patterns.npz`` contains the patterns for the projector, and ``final.exr`` the simulated dose. The
+After about 5 seconds on an NVIDIA RTX 3060, ``patterns.npz`` contains the patterns for the projector, and ``final.exr`` the simulated dose. The
 :ref:`first print <hello_print>` explains all steps and results.
 
 What do you want to do?

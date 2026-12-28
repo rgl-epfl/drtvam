@@ -64,7 +64,7 @@ The common parameters for all projectors are:
       - Tensor containing the patterns, or path to a file or directory
         containing the patterns. Loading patterns from an ``.npy`` or ``.npz`` file and from
         individual ``.exr`` files is supported. They are the starting point of an
-        optimization. ``filter_radon`` and ``filter_corner`` reset them to 0.
+        optimization. ``"filter_radon": true`` and ``filter_corner`` reset them to 0.
 
     * - ``filter_nonzero``
       - ``bool``

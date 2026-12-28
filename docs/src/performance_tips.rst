@@ -10,12 +10,8 @@ which is not specified. Dr.TVAM then uses the :ref:`fast mode <fast_mode>`, whic
 
     Using the fast mode.
 
-For example, a benchy with a size of 4 mm, pixels of 0.02 mm and 400 patterns takes about 6 s in total on an NVIDIA RTX 3060.
-**For large prints, also enable** :ref:`filter_radon <performance_filter_radon>`. It reduces the time and the memory:
-
-.. code-block:: json
-
-    "filter_radon": true
+For example, a benchy with a size of 4 mm, pixels of 0.02 mm and 400 patterns takes about 5 s in total on an NVIDIA RTX 3060. With the fast mode, all pixels which do not see the object are disabled automatically
+(:ref:`filter_radon <performance_filter_radon>`), which reduces the time and the memory.
 
 Which options do I need?
 ------------------------
@@ -27,7 +23,7 @@ Which options do I need?
     * - Your setup
       - Recommended options
     * - Collimated projector, no scattering
-      - Nothing, the fast mode is automatic. ``"filter_radon": true`` for large prints
+      - Nothing, the fast mode and ``filter_radon`` are automatic
     * - Lens or telecentric projector, no scattering
       - ``"filter_radon": true``, and the lowest ``spp`` with a good result (at least 10 if there is an aperture)
     * - Scattering resin
@@ -35,7 +31,7 @@ Which options do I need?
     * - Reflections cannot be ignored
       - ``"transmission_only": false``, ``"filter_radon": true``, and an ``spp`` of at least 10
     * - Not enough memory
-      - ``"filter_radon": true``, see :ref:`performance_memory`
+      - See :ref:`performance_memory`
 
 Use an NVIDIA GPU if possible. Depending on the parameters, it is 10x-100x faster than the CPU. The GPU is the default, but you can also
 select the backend:
@@ -271,7 +267,7 @@ The histogram of the dose, and one of the patterns. All patterns on this page ar
 
 Filter Radon
 ------------
-**When:** almost always, and especially for large prints. It is not enabled by default. The fast mode is still used.
+**When:** always with the :ref:`fast mode <fast_mode>`, where it is the default. **Without the fast mode, enable it yourself**, for example for scattering resins or lens projectors:
 
 .. code-block:: json
 
@@ -279,7 +275,10 @@ Filter Radon
 
 This disables all pixels whose rays never hit the target. In the fast mode, it takes less than a second to find them (0.3 s for 400 patterns with 400 x 400 pixels on an RTX
 3060, and 2 s for 1000 patterns with 1024 x 768 pixels). The smaller the target compared to the projected image, the larger the speedup:
-if the target is only 3 mm wide but the DMD 20 mm, most of the pixels do not contribute. Often, the speedup is 2-10x.
+if the target is only 3 mm wide but the DMD 20 mm, most of the pixels do not contribute. Often, the speedup is 2-10x. The quality of the print is the same.
+
+Use ``false`` to disable it. It is also off by default if you start with existing patterns (``projector.patterns``) or simulate them (``--forward_mode``), because it would remove their light
+in all other pixels.
 
 .. image:: resources/performance/histogram_filter_radon.png
   :width: 400
@@ -432,7 +431,7 @@ For example, a sensor with 50 x 50 x 50 voxels reduces the optimization from 6.7
 How many patterns?
 ~~~~~~~~~~~~~~~~~~
 The default is 400. The time is roughly proportional to it, and fewer are often sufficient. The benchy with a size of 4 mm (200 voxels
-per side, 40 steps, fast mode) has an IoU of 1.0 for all of them:
+per side, 40 steps, fast mode without ``filter_radon``) has an IoU of 1.0 for all of them:
 
 .. list-table::
     :widths: 30 14 14 14 14 14
@@ -459,7 +458,7 @@ See the :ref:`background <performance_background>` for the theoretical limit. If
 Out of memory?
 --------------
 Dr.TVAM prints a warning if the optimization needs more than about 8 GB. For example, for a benchy with a size of 4 mm, and 400
-patterns with 1024 x 768 pixels:
+patterns with 1024 x 768 pixels, if ``filter_radon`` is disabled:
 
 .. code-block:: text
 
@@ -476,7 +475,7 @@ A rough rule of thumb is
 - ``m`` is the length of the history of the optimizer (5 by default). Each step of it stores two additional copies of all patterns, which is
   most of the memory. ``adam`` and ``sgd`` do not have such a history, use 2 instead of ``2 * m``.
 
-So use ``filter_radon`` first, since disabled pixels are not stored. The example above needs 5 GB with ``filter_radon``, and
+So use ``filter_radon`` first (the default with the fast mode), since disabled pixels are not stored. The example above needs 5 GB with ``filter_radon``, and
 without it, it does not fit on a GPU with 12 GB. If this is not enough, reduce the history:
 
 .. code-block:: json

@@ -102,7 +102,7 @@ What does the message mean?
     * - ``The vial contains occlusions ...``
       - :ref:`Check their position <mistake_vial>`
     * - ``The optimization needs roughly ... GB of memory ...``
-      - :ref:`Use filter_radon <mistake_memory>`
+      - :ref:`Use filter_radon, or a smaller problem <mistake_memory>`
 
 ``The fast mode is not used because of ...`` is not a mistake. It lists the reasons, see :ref:`fast_mode`.
 
@@ -220,10 +220,10 @@ Memory
 ------
 
 There is a warning if the optimization needs more than about 8 GB of memory. The optimization still starts, but it can stop with an ``out of
-memory`` error. In most cases, it is enough to enable
+memory`` error. If the :ref:`fast mode <fast_mode>` is not used, it is often enough to enable
 
 .. code-block:: json
 
     "filter_radon": true
 
-See :ref:`performance_memory` for the rule of thumb and for more options.
+With the fast mode, this is already the default. See :ref:`performance_memory` for the rule of thumb and for more options.

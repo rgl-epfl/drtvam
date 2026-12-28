@@ -494,7 +494,7 @@ See :ref:`forward_projection`.
     "projector": {"pixel_size": 0.02, "patterns": "results/test_1/patterns.npz"},
     "n_steps": 20
 
-This path is relative to the folder in which you run the command. Do not use ``filter_radon`` here, because it resets the patterns.
+This path is relative to the folder in which you run the command. ``filter_radon`` is off by default in this case, because it would reset the patterns.
 
 .. _recipe_loop:
 

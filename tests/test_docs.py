@@ -20,7 +20,7 @@ BENCHY = os.path.abspath('docs/src/resources/benchy.ply')
 
 # These figures and times were measured with a configuration which is not ideal, the text explains it
 WARNINGS = {
-    'performance_tips.rst-1': ["'transmission_only' = false with a low 'spp' = 8"],
+    'performance_tips.rst-0': ["'transmission_only' = false with a low 'spp' = 8"],
     'real_world_example.rst-2': ["do not fit to the voxels", "not wide enough"],
 }
 

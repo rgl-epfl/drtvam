@@ -146,7 +146,11 @@ def optimize(config, patterns_fwd=None):
         raise ValueError("The final sensor is used to generate visualizations and metrics of the final simulated print. Therefore, it must not be surface-aware. If you are using the surface-aware discretization for optimization, please specify another sensor called 'final_sensor' in the configuration file.")
 
     surface_aware = sensor.film().surface_aware
-    filter_radon = config.get('filter_radon', False) # Disable DMD pixels where the Radon transform is zero
+    # Disable the pixels which do not see the target. This is fast in the fast mode, so it is the default there. But it would remove a part of the
+    # light of existing patterns
+    filter_radon = config.get('filter_radon')
+    if filter_radon is None:
+        filter_radon = fast_mode and patterns_fwd is None and 'patterns' not in config['projector'] and 'psf_analysis' not in config
 
     integrator, integrator_final = [mi.load_dict({
         'type': 'fastvolumeintegrator' if fast_mode else 'volumeintegrator',
@@ -307,7 +311,7 @@ def optimize(config, patterns_fwd=None):
     optim_type = config['optimizer'].pop('type')
     # Not needed for a single simulation
     if patterns_fwd is None and 'psf_analysis' not in config:
-        memory = check_memory(dr.width(params[pixels_key]), dr.prod(sensor.resolution()), config_copy['optimizer'])
+        memory = check_memory(dr.width(params[pixels_key]), dr.prod(sensor.resolution()), config_copy['optimizer'], filter_radon)
         if memory is not None:
             print(f"Warning: {memory}")
 

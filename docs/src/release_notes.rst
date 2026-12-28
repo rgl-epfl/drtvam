@@ -32,6 +32,9 @@ Dr. TVAM 0.10.0
       * - ``n_steps``
         - 40
         - 25
+      * - ``filter_radon``
+        - ``false``
+        - ``true`` with the fast mode, except for existing patterns. Otherwise ``false``
       * - ``projector.n_patterns``
         - 1000
         - 400
