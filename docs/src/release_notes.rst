@@ -5,7 +5,7 @@ Being an experimental research framework, Dr.TVAM does not strictly follow the
 `Semantic Versioning <https://semver.org/>`_ convention. That said, we will
 strive to document breaking API changes in the release notes below.
 
-Dr. TVAM 0.11.0
+Dr. TVAM 0.10.0
 ---------------
 *Unreleased*
 
@@ -16,11 +16,7 @@ Dr. TVAM 0.11.0
 - ``true`` and ``false`` can be used for overrides in the command line, for example ``-Dfast_mode=true``. Before, ``false`` was interpreted as a non-empty string and hence as true.
 - Reorganize the :doc:`performance tips <performance_tips>`.
 - Add tests which compare the simulation with analytic results and with an independent ray tracer.
-
-Dr. TVAM 0.10.0
----------------
-*November 13, 2026*
-
+- Faster export: the patterns are compressed in the background, and the histogram is drawn faster.
 - Add a new optional parameter ``projector.max_pattern_value`` to set an upper bound on the pattern intensity. It can help reduce sparsity and increase energy efficiency of the patterns. See `[#79] <https://github.com/rgl-epfl/drtvam/pull/79>`_.
 - The loss option ``weight_sparsity`` is deprecated and now raises a warning. Use ``projector.max_pattern_value`` instead. See `[#79] <https://github.com/rgl-epfl/drtvam/pull/79>`_.
 - Standard LBFGS optimizer is now available and a few related bugs are fixed. See `[#79] <https://github.com/rgl-epfl/drtvam/pull/79>`_.

@@ -7,9 +7,10 @@ import tqdm
 from tqdm import trange
 import json
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 
 from drtvam.geometry import geometries
-from drtvam.utils import save_img, save_vol, save_histogram, discretize, iou_loss, bhattacharyya_distance_coefficient
+from drtvam.utils import save_img, save_npz, save_vol, save_histogram, discretize, iou_loss, bhattacharyya_distance_coefficient
 from drtvam.utils import wasserstein_distance_volumes, calculate_absorbed_dose, mesh_positions_key
 from drtvam.loss import losses
 from drtvam.lbfgs import LBFGS, LinearLBFGS
@@ -329,7 +330,7 @@ def optimize(config, patterns_fwd=None):
         print("Saving images...")
         for i in trange(imgs_final.shape[0]):
             save_img(imgs_final[i], os.path.join(output, "patterns", f"{i:04d}.exr"))
-        np.savez_compressed(os.path.join(output, "patterns.npz"), patterns=imgs_final.numpy())
+        save_npz(os.path.join(output, "patterns.npz"), patterns=imgs_final.numpy())
 
         return vol_final
     else:
@@ -409,7 +410,10 @@ def optimize(config, patterns_fwd=None):
     scaled_array = normalized_array * 255
     # Step 3: Convert to np.uint8
     final_array = scaled_array.astype(np.uint8)
-    np.savez_compressed(os.path.join(output, "patterns_normalized_uint8.npz"), patterns=final_array)
+    # The compression is slow for large patterns, so continue in the meantime
+    pool = ThreadPoolExecutor(2)
+    saving = [pool.submit(save_npz, os.path.join(output, "patterns_normalized_uint8.npz"), patterns=final_array),
+              pool.submit(save_npz, os.path.join(output, "patterns.npz"), patterns=array)]
 
 
     # fix this in future for nicer export
@@ -443,7 +447,6 @@ def optimize(config, patterns_fwd=None):
     print("Saving images...")
     for i in trange(imgs_final.shape[0]):
         save_img(imgs_final[i], os.path.join(output, "patterns", f"{i:04d}.exr"))
-    np.savez_compressed(os.path.join(output, "patterns.npz"), patterns=imgs_final.numpy())
 
 
     # save a high resolution in case of surface aware since the resolution
@@ -501,6 +504,11 @@ def optimize(config, patterns_fwd=None):
 
     save_histogram(vol_final, target, os.path.join(output, "histogram.png"),
                    efficiency, iou, thresholds, best_threshold, best_threshold_normalized, absorbed_dose)
+
+    for task in saving:
+        # Wait, and raise an error if there was one
+        task.result()
+    pool.shutdown()
 
     return vol_final
 

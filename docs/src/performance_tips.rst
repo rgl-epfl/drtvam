@@ -45,27 +45,27 @@ Each row adds one option to the previous one. The quality is the same for all of
     * - :ref:`Start <performance_start>` (``spp`` = 8)
       - 121 s
       - 1x
-      - 128 s
+      - 126 s
     * - \+ :ref:`filter_radon <performance_filter_radon>`
       - 63 s
       - 1.9x
-      - 69 s
+      - 67 s
     * - \+ :ref:`transmission_only <performance_transmission_only>`
       - 42 s
       - 2.9x
-      - 48 s
+      - 47 s
     * - \+ :ref:`spp = 1 and regular_sampling <performance_spp>`
       - 6.7 s
       - 18x
-      - 11 s
+      - 10 s
     * - \+ :ref:`fast_mode <fast_mode>`
       - **0.9 s**
       - **130x**
-      - **6 s**
+      - **4.4 s**
 
 *Optimization* is the time of the calculations on the GPU. *Full command* is the time of ``drtvam --backend=cuda path/to/config.json``.
-The other 5 s do not depend on the options above. Most of it is the export: around 2 s for the histogram, and 1 s for the patterns.
-The rest is the start of Python and Mitsuba, and the preparation of each step on the CPU. The first run is slower, because the GPU code is compiled once and then stored.
+The other 3.5 s hardly depend on the options above: the start of Python and Mitsuba, the preparation of each step on the CPU, the plots, and the export.
+The first run is slower, because the GPU code is compiled once and then stored.
 
 For larger prints, the optimization dominates. The benchy with 400 x 400 x 400 voxels, 400 patterns with 400 x 400 pixels, and 40 steps:
 
@@ -265,7 +265,7 @@ Fewer samples per pixel
 
     "spp": 1,
     "spp_grad": 1,
-    "spp_ref": 8,
+    "spp_ref": 1,
     "regular_sampling": true
 
 The time is proportional to the number of samples per pixel. There are three of them:
@@ -274,7 +274,8 @@ The time is proportional to the number of samples per pixel. There are three of 
 - ``spp_grad`` for the gradient,
 - ``spp_ref`` only for the final result. A higher value is a good test whether ``spp`` was sufficient.
 
-``regular_sampling`` starts the ray at the center of each pixel instead of a random position. This avoids noise if ``spp`` is low.
+``regular_sampling`` starts the ray at the center of each pixel instead of a random position. This avoids noise, but it means that there is
+always one ray per pixel, no matter which ``spp`` or ``spp_ref`` is used.
 
 .. image:: resources/performance/histogram_low_spp.png
   :width: 400

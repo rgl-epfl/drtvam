@@ -1,6 +1,7 @@
 import mitsuba as mi
 import drjit as dr
 import os
+import zipfile
 import numpy as np
 import matplotlib.pyplot as plt
 from tqdm import tqdm
@@ -108,6 +109,13 @@ def save_img(img, path):
         raise ValueError("Invalid image shape")
     bmp.write(path)
 
+def save_npz(path, **arrays):
+    """Same as `np.savez_compressed`, but with a fast compression. The file size is almost the same for patterns."""
+    with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED, compresslevel=1) as file:
+        for name, array in arrays.items():
+            with file.open(name + '.npy', 'w', force_zip64=True) as f:
+                np.lib.format.write_array(f, array, allow_pickle=False)
+
 def save_vol(vol, path):
     if isinstance(vol, mi.TensorXf):
         vol = vol.numpy()
@@ -135,8 +143,9 @@ def save_histogram(vol, target, filename, efficiency, iou, thresholds, best_thre
     voxels_final = vol.numpy().flatten()
     bins = np.linspace(0, 1.2, 200)
 
-    plt.hist(voxels_final[obj_mask], bins=bins, label="Object", alpha=0.55, edgecolor='none')
-    plt.hist(voxels_final[~obj_mask], bins=bins, label="Empty", alpha=0.55, edgecolor='none')
+    # Faster than `plt.hist`
+    for mask, label in ((obj_mask, "Object"), (~obj_mask, "Empty")):
+        plt.stairs(np.histogram(voxels_final[mask], bins)[0], bins, fill=True, label=label, alpha=0.55)
 
     plt.xlim([0, 1.2])
 
@@ -153,8 +162,8 @@ def save_histogram(vol, target, filename, efficiency, iou, thresholds, best_thre
 
     # Save as both PDF and PNG
     base_filename = filename.rsplit('.', 1)[0]
-    plt.savefig(f"{base_filename}.pdf", dpi=300, bbox_inches='tight', format='pdf')
-    plt.savefig(f"{base_filename}.png", dpi=300, bbox_inches='tight', facecolor='white', format='png')
+    plt.savefig(f"{base_filename}.pdf", dpi=300, format='pdf')
+    plt.savefig(f"{base_filename}.png", dpi=300, facecolor='white', format='png')
     plt.close(fig)
 
 

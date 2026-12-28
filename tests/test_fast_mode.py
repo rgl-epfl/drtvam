@@ -427,3 +427,16 @@ def test_config(tmp_path, capsys, monkeypatch):
     for value in ('auto', 1, None):
         with pytest.raises(ValueError, match="either true or false"):
             run_optimization(tmp_path / f'invalid_{value}', fast_mode=value)
+
+
+def test_exported_patterns(tmp_path):
+    mi.set_variant('llvm_ad_mono')
+    run_optimization(tmp_path / 'result', n_steps=2, fast_mode=True)
+    # They are saved in the background
+    patterns = np.load(tmp_path / 'result' / 'patterns.npz')['patterns']
+    normalized = np.load(tmp_path / 'result' / 'patterns_normalized_uint8.npz')['patterns']
+    assert patterns.shape == normalized.shape == (40, 50, 60) and normalized.max() == 255
+    assert np.abs(normalized - 255 * patterns / patterns.max()).max() <= 1
+    image = np.array(mi.Bitmap(str(tmp_path / 'result' / 'patterns' / '0007.exr'))).squeeze()
+    assert np.array_equal(image, patterns[7])
+    assert (tmp_path / 'result' / 'histogram.png').stat().st_size > 10_000
