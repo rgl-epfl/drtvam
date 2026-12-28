@@ -45,9 +45,10 @@ def build_scene(vial, projector={}, sensor={}, film={}):
     } | geometries[vial['type']](vial).to_dict())
 
 
-def load_integrators(**props):
+def load_integrators(split_rows=False, **props):
     props = {'max_depth': 16, 'rr_depth': 16, 'regular_sampling': True, 'print_time': 2.} | props
-    return [mi.load_dict({'type': name} | props) for name in ('fastvolumeintegrator', 'volumeintegrator')]
+    return [mi.load_dict({'type': 'fastvolumeintegrator', 'split_rows': split_rows} | props),
+            mi.load_dict({'type': 'volumeintegrator'} | props)]
 
 
 def random_array(shape, seed=0):
@@ -140,7 +141,7 @@ def random_setup(seed, vial, layers):
     return build_scene(vial, projector, {'to_world': to_world}, film)
 
 
-def fast_methods(monkeypatch):
+def fast_methods(monkeypatch, **props):
     """Yield all ways to calculate the primal pass: table or matrix, in one piece or in blocks"""
     for table in (True, False):
         for blocks in (False, True):
@@ -150,7 +151,7 @@ def fast_methods(monkeypatch):
                 if blocks:
                     patch.setattr(fast, 'MAX_MATRIX_SIZE', 0)
                     patch.setattr(fast, 'MAX_BLOCK_SIZE', 20_000)
-                yield f"{table=} {blocks=}", load_integrators()[0]
+                yield f"{table=} {blocks=}", load_integrators(**props)[0]
 
 
 def assert_all_methods_same(scene, monkeypatch, tol):
@@ -193,6 +194,55 @@ def test_rays_between_voxels(variant, vial, layers, monkeypatch):
     for dose in results:
         assert np.allclose(dose.sum(axis=(1, 2)), dose_ref.sum(axis=(1, 2)), rtol=1e-4)
         assert np.linalg.norm(dose - results[0]) < 1e-3 * np.linalg.norm(results[0])
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+@pytest.mark.parametrize("vial", ['index_matched', 'cylindrical', 'square', 'double_cylindrical'])
+@pytest.mark.parametrize("pixel, parts, odd", [
+    # Size of a pixel in voxels. The rows are split into parts which fit to the slices.
+    (1., 2, 0), (0.75, 6, 0), (1.5, 6, 0), (2., 4, 0), (1 / 3, 2, 0),
+    # The rows are exactly between two slices
+    (1., 2, 1), (0.5, 2, 1)])
+def test_split_rows(variant, vial, pixel, parts, odd, monkeypatch):
+    mi.set_variant(variant)
+    voxel = 0.17
+    resx, resy = 2 * int(3.2 / voxel / pixel), 2 * round(3.5 / pixel) + odd
+    sensor = {'to_world': mi.ScalarTransform4f().translate([0.0131, -0.0177, 0.]).scale([39 * voxel, 36 * voxel, 6 * voxel])}
+    film = {'resx': 39, 'resy': 36, 'resz': 6}
+    projector = {'n_patterns': 13, 'resx': resx, 'resy': resy, 'pixel_size': pixel * voxel}
+    scene = build_scene(VIALS[vial], projector, sensor, film)
+    # Use many small pixels with the same value as reference
+    fine = {'resy': resy * parts, 'pixel_size': mi.Point2f(pixel * voxel, pixel * voxel / parts)}
+    reference = build_scene(VIALS[vial], projector | fine, sensor, film)
+
+    patterns, weights = random_array((13, resy, resx)), random_array((6, 36, 39, 1), seed=1)
+    fine_patterns = np.repeat(patterns, parts, axis=1)
+    dose_ref, gradient_ref = dose_and_gradient(reference, load_integrators()[1], fine_patterns.ravel(), weights)
+    gradient_ref = gradient_ref.reshape(13, resy, parts, resx).sum(axis=2).ravel()
+    for name, integrator in fast_methods(monkeypatch, split_rows=True):
+        dose, gradient = dose_and_gradient(scene, integrator, patterns.ravel(), weights)
+        assert np.linalg.norm(dose - dose_ref) < 5e-4 * np.linalg.norm(dose_ref), name
+        assert np.linalg.norm(gradient - gradient_ref) < 5e-4 * np.linalg.norm(gradient_ref), name
+        assert np.isclose(np.vdot(dose.astype(np.float64), weights), np.vdot(patterns.astype(np.float64), gradient), rtol=1e-5), name
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+@pytest.mark.parametrize("vial", ['cylindrical', 'square'])
+def test_split_rows_active_pixels(variant, vial):
+    mi.set_variant(variant)
+    patterns = random_array((30, 33, 56), seed=2)
+    patterns[patterns < 0.9] = 0
+    patterns[:, :, 25:30] = 0
+    weights = random_array((21, 36, 43, 1), seed=1)
+    dose_ref, gradient_ref = dose_and_gradient(build_scene(VIALS[vial]), load_integrators(split_rows=True)[0], patterns.ravel(),
+                                               weights)
+    projector = {'type': 'collimated', 'patterns': mi.TensorXf(patterns), 'filter_nonzero': True, 'pixel_size': 0.101,
+                 'motion': 'circular', 'distance': 20.}
+    dose, gradient = dose_and_gradient(build_scene(VIALS[vial], projector), load_integrators(split_rows=True)[0],
+                                       patterns[patterns > 0], weights)
+    assert np.linalg.norm(dose - dose_ref) < 1e-6 * np.linalg.norm(dose_ref)
+    gradient_ref = gradient_ref.reshape(patterns.shape)[patterns > 0]
+    assert np.linalg.norm(gradient - gradient_ref) < 1e-6 * np.linalg.norm(gradient_ref)
 
 
 @pytest.mark.parametrize("variant", VARIANTS)
@@ -364,7 +414,6 @@ def run_optimization(output, patterns_fwd=None, **changes):
     return np.load(output / 'loss.npy'), np.load(output / 'final.npy')
 
 
-# What the fast mode enforces
 SAME_AS_FAST = {'spp': 1, 'spp_ref': 1, 'spp_grad': 1, 'regular_sampling': True, 'transmission_only': True}
 
 
@@ -377,7 +426,7 @@ SAME_AS_FAST = {'spp': 1, 'spp_ref': 1, 'spp_grad': 1, 'regular_sampling': True,
     {'optimizer': {'type': 'adam', 'lr': 0.1}, 'loss': {'type': 'l2'},
      'projector': {'type': 'collimated', 'n_patterns': 40, 'resx': 60, 'resy': 50, 'pixel_size': 0.05,
                    'motion': 'circular', 'distance': 20, 'max_pattern_value': 0.5}},
-    {'final_sensor': {'type': 'dda', 'scalex': 2.1, 'scaley': 2.2, 'scalez': 1.3,
+    {'final_sensor': {'type': 'dda', 'scalex': 2.1, 'scaley': 2.2, 'scalez': 1.2,
                       'film': {'type': 'vfilm', 'resx': 40, 'resy': 40, 'resz': 24}}},
     {'physical_model': {'type': 'inhibitor'}, 'loss': {'type': 'threshold_inhibitor', 'tl': 0.8, 'tu': 0.95}},
     {'psf_analysis': [{'x': 20, 'y': 25, 'index_pattern': 3, 'intensity': 2.}]},
@@ -458,3 +507,21 @@ def test_failed_export(tmp_path, monkeypatch):
     monkeypatch.setitem(optimize.__globals__, 'save_npz', fail)
     with pytest.raises(OSError, match="No space left"):
         run_optimization(tmp_path / 'result', n_steps=1, fast_mode=True)
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+def test_no_stripes(variant, tmp_path):
+    mi.set_variant(variant)
+    # With 1 ray per pixel, the slices contain one or two rows of pixels, and the optimization compensates that
+    options = {'projector': {'type': 'collimated', 'n_patterns': 40, 'resx': 80, 'resy': 32, 'pixel_size': 0.0375,
+                             'motion': 'circular', 'distance': 20}, 'n_steps': 15}
+    std = []
+    for name, sampling in [('one', {'regular_sampling': True, 'spp': 1}), ('fast', {'fast_mode': True})]:
+        run_optimization(tmp_path / name, **options, **sampling)
+        patterns = np.load(tmp_path / name / 'patterns.npz')['patterns']
+        # The real dose
+        dose = run_optimization(tmp_path / f'{name}_real', patterns_fwd=patterns, **options, regular_sampling=False, spp_ref=64)[1]
+        target = np.load(tmp_path / name / 'target.npy').squeeze() > 0.5
+        std.append(dose.squeeze()[target].std())
+    assert std[0] > 0.15
+    assert std[1] < 0.05

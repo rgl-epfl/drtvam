@@ -86,7 +86,9 @@ An error is raised if the scene is not supported.
     })
 
 It accepts the same parameters as the volume integrator, except that
-``regular_sampling`` is enabled by default. The dose can only be differentiated
+``regular_sampling`` is enabled by default. There is one ray at the center
+of each pixel. With ``'split_rows': True``, the light of a pixel is distributed to all
+slices which it overlaps. The dose can only be differentiated
 with respect to the patterns, but not e.g. the extinction of the medium.
 To check if a scene is supported, use
 

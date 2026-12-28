@@ -179,6 +179,9 @@ Fast mode
 This is a specialized implementation for the most common setup. It sets ``spp``, ``spp_ref`` and ``spp_grad`` to 1, and enables
 ``regular_sampling`` and ``transmission_only``, so you do not need to specify any of them.
 
+There is always exactly one ray per pixel. Hence, the pixels should have the same size as the voxels, or the voxels should be 2, 3, ... times larger.
+Otherwise aliasing can occur, see :ref:`regular_sampling`.
+
 .. image:: resources/performance/histogram_fast_mode.png
   :width: 400
 
@@ -282,6 +285,56 @@ always one ray per pixel, no matter which ``spp`` or ``spp_ref`` is used.
 
 .. image:: resources/performance/low_spp.png
   :width: 200
+
+.. _regular_sampling:
+
+Avoid stripes
+-------------
+**When:** you use ``fast_mode`` or ``regular_sampling``, and the pixels do not have the same size as the voxels.
+
+Both use exactly one ray per pixel, so each row of pixels hits only one slice. If a pixel is as large as 0.75 voxels, some slices get one row, and others two. The
+optimization compensates for this, and the patterns have **horizontal stripes**. This is a severe problem, because the real dose has the stripes too.
+
+.. image:: resources/performance/sampling.png
+  :width: 650
+
+The final result of Dr.TVAM does not show the problem, because it is calculated with the same rays. The real IoU of a cube with a hole (120 x 120 x 6 voxels, cylindrical vial):
+
+.. list-table::
+    :widths: 28 24 24 24
+    :header-rows: 1
+
+    * - Size of a pixel
+      - 0.75 voxels
+      - 1 voxel
+      - 2 voxels
+    * - ``regular_sampling``
+      - **0.67**
+      - 1.0
+      - **0.76**
+    * - ``spp`` = 64, without ``regular_sampling``
+      - 1.0
+      - 1.0
+      - 1.0
+    * - ``fast_mode``
+      - 1.0
+      - 1.0
+      - 0.999
+
+The same patterns are simulated again with 256 random rays per pixel to calculate these values.
+
+To avoid this:
+
+- Choose the same size for pixels and voxels. ``scalez`` / ``resz`` of the sensor can also be 2, 3, ... times the ``pixel_size``.
+- For ``regular_sampling``, also use an even number of rows and slices (``resy`` of the projector, ``resz`` of the sensor), or an odd number for both. Otherwise the
+  rows are exactly between two slices, and some slices can get no light at all.
+- Otherwise, use a higher ``spp`` without ``fast_mode`` and without ``regular_sampling``.
+
+``fast_mode`` distributes the light of a pixel to all slices which it overlaps, which avoids the horizontal stripes. But there is still only one ray
+per pixel. If the pixels are larger than the voxels, some voxels get too little light, and the quality is slightly lower.
+
+**Fine vertical stripes**, including single dark columns, are normal. They also appear with 16 rays per pixel, and are a result of the optimization: many different
+patterns lead to almost the same dose, and the optimizer does not prefer smooth ones. They do not reduce the quality of the print.
 
 Smaller problem size
 --------------------

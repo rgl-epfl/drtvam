@@ -396,10 +396,14 @@ class FastVolumeIntegrator(VolumeIntegrator):
     """
     Same result as `VolumeIntegrator`, but more than ten times faster. Only for collimated projectors, vials with the same
     cross section for all z and no scattering, see `fast_mode_issues`. One ray per pixel is used, so `spp` is ignored.
+
+    With `split_rows`, the light of a pixel is distributed to all slices which it overlaps. Otherwise, it belongs to the slice at
+    the center of the pixel.
     """
     def __init__(self, props):
         super().__init__(props)
         self.regular_sampling = props.get('regular_sampling', True)
+        self.split_rows = props.get('split_rows', False)
         # The paths have to be deterministic
         self.rr_depth = 2**30
         self._checked = None
@@ -409,6 +413,7 @@ class FastVolumeIntegrator(VolumeIntegrator):
         return ('FastVolumeIntegrator[\n'
                 f'    {self.print_time=},\n'
                 f'    {self.max_depth=},\n'
+                f'    {self.split_rows=},\n'
                 ']')
 
     def clear_cache(self):
@@ -461,16 +466,36 @@ class FastVolumeIntegrator(VolumeIntegrator):
         return dr.opaque(mi.Float, medium.get_scattering_coefficients(mi.MediumInteraction3f())[2][0][0])
 
     def _row_slices(self, grid, projector):
-        """Slice of the volume for each row of the patterns, or INVALID. Also returns the row which is closest to the center."""
+        """
+        Returns a list of slices and weights for all rows of the patterns. The slice is INVALID if there is not any. The length
+        of the list is the maximum number of slices per row. Also returns the row which is closest to the center.
+        """
         _, h, w = projector.size()
         position = mi.Vector2f(0.5 / w, (dr.arange(mi.Float, h) + 0.5) / h)
         ray, _ = projector.sample_ray(mi.Float(0.), mi.Vector2f(0.), position, mi.Point2f(0.))
-        z = ray.o.z
-        inside = (z > grid.zmin) & (z < grid.zmax)
-        slices = mi.UInt32(dr.clip(mi.Int32((z - grid.zmin) / grid.voxel_size_z), 0, grid.res.z - 1))
-        slices = dr.select(inside, slices, INVALID)
-        dr.eval(slices)
-        return slices, int(np.argmin(np.abs(z.numpy() - 0.5 * (grid.zmin + grid.zmax))))
+        z = ray.o.z.numpy().astype(np.float64)
+        center_row = int(np.argmin(np.abs(z - 0.5 * (grid.zmin + grid.zmax))))
+        # In units of slices
+        z = (z - grid.zmin) / grid.voxel_size_z
+        if self.split_rows:
+            height = _to_list(projector.pixel_size)[1] / grid.voxel_size_z
+            first = np.floor(z - 0.5 * height).astype(np.int64)
+            slices = first + np.arange(int(np.ceil(height)) + 1)[:, None]
+            overlap = np.minimum(z + 0.5 * height, slices + 1) - np.maximum(z - 0.5 * height, slices)
+            weights = np.maximum(overlap / height, 0)
+            # Ignore rounding errors, such that there is only one slice per row if the pixels fit to the slices
+            weights[weights < 1e-4] = 0
+            weights /= weights.sum(axis=0)
+        else:
+            slices, weights = np.floor(z).astype(np.int64)[None], np.ones((1, h))
+        weights[(slices < 0) | (slices >= grid.res.z)] = 0
+        # Move the slices without light to the end
+        order = np.argsort(weights == 0, axis=0, kind='stable')
+        slices, weights = np.take_along_axis(slices, order, axis=0), np.take_along_axis(weights, order, axis=0)
+        slices[weights == 0] = INVALID
+        count = max(1, int(np.any(weights > 0, axis=1).sum()))
+        return [(mi.UInt32(slices[i].astype(np.uint32)), mi.Float(weights[i].astype(np.float32)))
+                for i in range(count)], center_row
 
     def _trace(self, scene, projector, center_row, max_segments=1):
         """Trace one row of rays per pattern through the scene"""
@@ -519,9 +544,10 @@ class FastVolumeIntegrator(VolumeIntegrator):
         valid = (segment < dr.gather(mi.UInt32, recorder.count, ray)) & (recorder.attenuation > 0) & (start < end)
         if projector.active_size() < n * h * w:
             # Ignore the rays without any active pixel
-            pixel_ray, pixel_slice = self._pixels(projector, row_slices)
+            pixel_ray, pixel_row = self._pixels(projector)
             used = dr.zeros(mi.Bool, n * w)
-            dr.scatter(used, mi.Bool(True), pixel_ray, pixel_slice != INVALID)
+            for slices, _ in row_slices:
+                dr.scatter(used, mi.Bool(True), pixel_ray, dr.gather(mi.UInt32, slices, pixel_row) != INVALID)
             valid &= dr.gather(mi.Bool, used, ray)
         selected = dr.compress(valid)
         if dr.width(selected) == 0:
@@ -541,27 +567,40 @@ class FastVolumeIntegrator(VolumeIntegrator):
         dr.eval(paths.arrays(), paths.ray_row)
         return paths
 
-    def _pixels(self, projector, row_slices):
-        """Ray and slice of all active pixels"""
+    def _pixels(self, projector):
+        """Ray and row of all active pixels"""
         _, h, w = projector.size()
         pixel_row = projector.active_pixels // w
         column = projector.active_pixels - pixel_row * w
         pattern = pixel_row // h
-        return pattern * w + column, dr.gather(mi.UInt32, row_slices, pixel_row - pattern * h)
+        return pattern * w + column, pixel_row - pattern * h
 
     def _packed_index(self, projector, row_slices, paths, first, last, size=PACKET):
         """
-        Index of the active pixels in the packed patterns, and whether they are required for the packets `first:last`, which
-        consist of `size` slices. If `paths` is `None`, the packed patterns contain all rays.
+        For each entry of `row_slices`, yield the index of the active pixels in the packed patterns, whether they are required
+        for the packets `first:last`, which consist of `size` slices, and their weight. If `paths` is `None`, the packed patterns
+        contain all rays.
         """
-        row, slices = self._pixels(projector, row_slices)
         n_rows = projector.size()[0] * projector.size()[2]
-        if paths is not None:
-            row, n_rows = dr.gather(mi.UInt32, paths.ray_row, row), paths.n_rows
-        valid = (slices != INVALID) & (row != INVALID) & (slices >= first * size) & (slices < last * size)
-        slices -= first * size
-        packet = slices // size
-        return (packet * n_rows + row) * size + slices - packet * size, valid
+        for slices, weights in row_slices:
+            row, pattern_row = self._pixels(projector)
+            slices = dr.gather(mi.UInt32, slices, pattern_row)
+            if paths is not None:
+                row, n_rows = dr.gather(mi.UInt32, paths.ray_row, row), paths.n_rows
+            valid = (slices != INVALID) & (row != INVALID) & (slices >= first * size) & (slices < last * size)
+            slices -= first * size
+            packet = slices // size
+            yield (packet * n_rows + row) * size + slices - packet * size, valid, dr.gather(mi.Float, weights, pattern_row)
+
+    def _pack(self, projector, row_slices, paths, first, last, data, size=PACKET):
+        """The packed patterns, i.e. the light for each slice"""
+        n_rows = projector.size()[0] * projector.size()[2] if paths is None else paths.n_rows
+        patterns = dr.zeros(mi.Float, (last - first) * n_rows * size)
+        # More than one row of a pattern can hit the same slice
+        for idx, valid, weight in self._packed_index(projector, row_slices, paths, first, last, size):
+            dr.scatter_add(patterns, data * weight, idx, valid)
+        dr.eval(patterns)
+        return patterns
 
     def _batches(self, sensor, grid, n_rows, packet=PACKET):
         """Split the packets, to limit the size of the packed arrays"""
@@ -711,12 +750,8 @@ class FastVolumeIntegrator(VolumeIntegrator):
         data = data * self._scale(sensor, projector)
 
         if paths is not None and table is not None:
-            for first, last in self._batches(sensor, grid, recorder.n_rays, PACKET_TABLE):
-                idx, valid = self._packed_index(projector, row_slices, None, first, last, PACKET_TABLE)
-                patterns = dr.zeros(mi.Float, (last - first) * recorder.n_rays * PACKET_TABLE)
-                # More than one row of a pattern can hit the same slice
-                dr.scatter_add(patterns, data, idx, valid)
-                dr.eval(patterns)
+            for first, last in self._batches(sensor, grid, projector.size()[0] * projector.size()[2], PACKET_TABLE):
+                patterns = self._pack(projector, row_slices, None, first, last, data, PACKET_TABLE)
                 volume = table.backproject(grid, patterns, last - first, sigma_t)
                 idx, voxel = self._packed_voxels(res, grid, first, last, PACKET_TABLE)
                 dr.scatter(result.array, dr.gather(mi.Float, volume, idx), voxel)
@@ -728,10 +763,7 @@ class FastVolumeIntegrator(VolumeIntegrator):
             for matrix in self._matrices(projector, grid, paths, sigma_t):
                 for i, (first, last) in enumerate(batches):
                     if patterns[i] is None:
-                        idx, valid = self._packed_index(projector, row_slices, paths, first, last)
-                        patterns[i] = dr.zeros(mi.Float, (last - first) * paths.n_rows * PACKET)
-                        dr.scatter_add(patterns[i], data, idx, valid)
-                        dr.eval(patterns[i])
+                        patterns[i] = self._pack(projector, row_slices, paths, first, last, data)
                     self._multiply(grid, matrix, patterns[i], paths.n_rows, packed[i], last - first)
                     if len(batches) > 1:
                         patterns[i] = None
@@ -772,11 +804,12 @@ class FastVolumeIntegrator(VolumeIntegrator):
             volume = dr.zeros(mi.Float, (last - first) * grid.size * PACKET)
             idx, voxel = self._packed_voxels(res, grid, first, last)
             dr.scatter(volume, dr.gather(mi.Float, grad_in.array, voxel), idx)
-            pixel_idx, valid = self._packed_index(projector, row_slices, paths, first, last)
+            pixels = list(self._packed_index(projector, row_slices, paths, first, last))
             used = None
             if sparse:
                 used = dr.zeros(mi.Bool, (last - first) * paths.n_rows)
-                dr.scatter(used, mi.Bool(True), pixel_idx // PACKET, valid)
+                for pixel_idx, valid, _ in pixels:
+                    dr.scatter(used, mi.Bool(True), pixel_idx // PACKET, valid)
             dr.eval(volume, used)
 
             n = (last - first) * paths.size
@@ -796,7 +829,8 @@ class FastVolumeIntegrator(VolumeIntegrator):
             else:
                 dr.scatter_add(packed, grad, row)
             dr.eval(packed)
-            result += dr.gather(mi.Float, packed, pixel_idx, valid)
+            for pixel_idx, valid, weight in pixels:
+                result += weight * dr.gather(mi.Float, packed, pixel_idx, valid)
             dr.eval(result)
 
         return result * self._scale(sensor, projector)

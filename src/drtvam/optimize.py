@@ -157,7 +157,7 @@ def optimize(config, patterns_fwd=None):
         'print_time': time,
         'transmission_only': transmission_only,
         'regular_sampling': regular_sampling
-    }) for depth, rr in [(3 if progressive else max_depth, rr_depth),
+    } | ({'split_rows': True} if fast_mode else {})) for depth, rr in [(3 if progressive else max_depth, rr_depth),
                          (config.get('max_depth_ref', 16), config.get('rr_depth_ref', 8))]]
 
     if fast_mode:
