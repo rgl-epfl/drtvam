@@ -223,6 +223,87 @@ For larger prints, the optimization dominates. The benchy with 400 x 400 x 400 v
 Both columns use ``filter_radon``, ``transmission_only``, ``regular_sampling`` and ``spp`` = 1. The times without fast mode are from Dr.TVAM
 0.9.0.
 
+.. _performance_comparison:
+
+Comparison with other software
+------------------------------
+All of them were measured on the same computer with an NVIDIA RTX 3060. **A complete optimization:** the benchy from above with 400 x 400 x 400 voxels and 40 iterations.
+
+.. list-table::
+    :widths: 40 20 20 20
+    :header-rows: 1
+
+    * - Software
+      - Index matched vial
+      - Glass vial
+      - Full command
+    * - **Dr.TVAM 0.10**, fast mode
+      - **13 s**
+      - **17 s**
+      - **19 s / 24 s**
+    * - `SwissVAMyKnife.jl <https://github.com/EPFL-LAPD/SwissVAMyKnife.jl>`_ 0.3 (Julia)
+      - 13 s
+      - 21 s
+      - 28 s / 36 s
+    * - Dr.TVAM 0.9
+      - 185 s
+      - 174 s
+      -
+    * - `VAMToolbox <https://github.com/computed-axial-lithography/VAMToolbox>`_ 3.0 (Python)
+      - 194 s
+      -
+      -
+
+*Full command* includes the start of the program, the voxelization, the histogram and the export, for both vials. VAMToolbox used the method OSMO with ASTRA 2.6 on the GPU, without absorption. The IoU
+of the index matched vial is 1.0 for Dr.TVAM and SwissVAMyKnife.jl, and 0.999 for VAMToolbox.
+
+**A single simulation** and its gradient. The simulation of the dose is a backprojection of the patterns, and its gradient a Radon transform. The volume has 512 x 512 x 100 voxels, and there are 500
+angles with 512 x 100 pixels:
+
+.. list-table::
+    :widths: 46 18 18 18
+    :header-rows: 1
+
+    * - Software
+      - Simulation
+      - Gradient
+      - Physics
+    * - **Dr.TVAM 0.10**, index matched
+      - 73 ms
+      - 100 ms
+      - absorption
+    * - **Dr.TVAM 0.10**, glass vial
+      - 92 ms
+      - 71 ms
+      - absorption, refraction, Fresnel losses
+    * - `RadonKA.jl <https://github.com/roflmaostc/RadonKA.jl>`_ 0.7 (Julia)
+      - 34 ms
+      - 29 ms
+      - straight rays
+    * - `torch-radon <https://github.com/carterbox/torch-radon>`_ 4.0 (Python)
+      - 63 ms
+      - 62 ms
+      - straight rays
+    * - `ASTRA <https://github.com/astra-toolbox/astra-toolbox>`_ 2.6 (Python)
+      - 69 ms
+      - 71 ms
+      - straight rays
+    * - `TIGRE <https://github.com/CERN/TIGRE>`_ 3.4 (Python, MATLAB)
+      - 70 ms
+      - 104 ms
+      - straight rays
+    * - `LEAP <https://github.com/LLNL/LEAP>`_ 1.26 (Python)
+      - 110 ms
+      - 200 ms
+      - straight rays
+
+So the fast mode is on the level of the common GPU packages, although it simulates more physics. The numbers of the other packages are from the
+`benchmark of RadonKA.jl <https://roflmaostc.github.io/RadonKA.jl/dev/benchmark/>`_, with the data already on the GPU.
+
+An optimization with these packages is often much slower than these numbers, for example because the data are copied between the CPU and the GPU for each iteration, as in the case of VAMToolbox. Hence,
+we expect that most other implementations in Python or MATLAB are significantly slower, often 10x, and even 100x if they run on the CPU. If you know a faster one, please
+`open an issue <https://github.com/rgl-epfl/drtvam/issues/new>`_.
+
 .. _performance_start:
 
 Starting point
@@ -518,13 +599,23 @@ sampling in CT (the Crowther criterion) and is given by
 
 In practice, fewer angles are often sufficient, especially if the target is not very complex.
 
-How does the fast mode work?
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-- **One row is enough.** A ray never leaves its slice of the volume, and all the rows of a pattern follow the same path. So only one row per
-  pattern is traced through the vial, and several slices are processed at once.
+Why is the fast mode so much faster?
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+**In the general case, each ray is independent.** Dr.TVAM traces one ray for each pixel through all surfaces of the vial, and then from voxel to voxel. This is necessary if the rays are scattered, or
+start in an aperture, because each of them takes another path. But for a collimated projector without scattering, most of this work is repeated. The fast mode avoids it:
+
+- **The same path for all slices.** A horizontal ray never leaves its slice of the volume, and all rows of a pattern follow the same path. The general case calculates the refraction and the crossed
+  voxels again for each row, for example 400 times. The fast mode does it for one row per pattern, and then processes several slices at once. This is the main reason why the gradient is 9x faster.
+- **No atomic additions.** In the general case, all rays add their light to the voxels at the same time. The GPU has to coordinate them if they hit the same voxel, which is slow. The fast mode does the
+  opposite: each voxel collects the light of all rays which cross it. Then nobody else writes to this voxel. Together with the first point, the simulation is 15x faster.
+
+(300 x 300 x 300 voxels, 360 patterns with 600 x 300 pixels, cylindrical vial.) For the second point, each voxel has to know which rays cross it:
+
 - **Round vials** look the same from all angles. A small table stores which rays are close to each position, and it is reused for all patterns.
 - **Other vials**, e.g. ``square``: the rays which cross a voxel are stored in a sparse matrix, which is shared by all slices. It needs up to
   2 GB of GPU memory. If it is larger, it is split and calculated again for each iteration, which is slower.
+
+Packages for the Radon transform like RadonKA.jl use the same ideas. For straight rays it is even simpler, because the rays which cross a voxel can be calculated directly without a table.
 
 Why not FFTs?
 ~~~~~~~~~~~~~

@@ -1,8 +1,12 @@
 Dr.TVAM
 =======
 
-`Dr.TVAM <https://github.com/rgl-epfl/drtvam>`_ calculates the light patterns for tomographic volumetric additive manufacturing (TVAM). It simulates the light in the
-vial with the `Mitsuba 3 <https://github.com/mitsuba-renderer/mitsuba3>`_ renderer, and optimizes the patterns with differentiable (inverse) rendering.
+`Dr.TVAM <https://github.com/rgl-epfl/drtvam>`_ calculates the light patterns for `Tomographic Volumetric Additive Manufacturing (TVAM) <https://www.youtube.com/watch?v=w6weg4noMIY>`_:
+3D printing in a rotating vial, in under a minute. It simulates the physical light transport with the `Mitsuba 3 <https://github.com/mitsuba-renderer/mitsuba3>`_ renderer, and optimizes the
+patterns on the GPU with differentiable (inverse) rendering.
+
+To our knowledge, it is currently the :ref:`fastest <performance_comparison>` and most feature-rich framework for TVAM. If you miss a feature, or if another implementation is faster, please
+`open an issue <https://github.com/rgl-epfl/drtvam/issues/new>`_.
 
 .. important::
 
