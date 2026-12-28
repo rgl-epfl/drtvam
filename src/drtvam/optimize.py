@@ -122,8 +122,9 @@ def optimize(config, patterns_fwd=None):
                 print(f"'fast_mode' uses '{key}' = 1 instead of {config[key]}.")
             config[key] = 1
     spp = config.get('spp', 4)
-    spp_ref = config.get('spp_ref', 16)
     spp_grad = config.get('spp_grad', spp)
+    # A bit more accurate than the optimization, such that the result does not look worse than it is
+    spp_ref = config.get('spp_ref', 1 if fast_mode else 2 * spp)
     max_depth = config.get('max_depth', 6)
     rr_depth = config.get('rr_depth', 6) # i.e. disabled by default
     time = config.get('time', 1.) # Print duration in seconds
@@ -220,6 +221,7 @@ def optimize(config, patterns_fwd=None):
 
     if filter_radon:
         # Deactivate pixels where the Radon transform is zero
+        print("'filter_radon': searching all pixels which are needed for the target ...", flush=True)
         radon_integrator = mi.load_dict({
             'type': 'radon',
             'max_depth': max_depth,

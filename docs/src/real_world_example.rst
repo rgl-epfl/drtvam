@@ -165,13 +165,11 @@ The optimization parameters are in a JSON file, see the top of this page. These 
       - no
       - The number of rays per pixel for the gradient computation.
 
-We recommend the same value for all three, see :ref:`config_spp`. For example, 16 rays per pixel for a projector with an aperture:
+Only ``spp`` is needed: ``spp_grad`` has the same value by default, and ``spp_ref`` is twice as large, see :ref:`config_spp`. For example, 16 rays per pixel for a projector with an aperture:
 
 .. code-block:: json
 
-    "spp": 16,
-    "spp_ref": 16,
-    "spp_grad": 16
+    "spp": 16
 
 Launching the Optimization
 --------------------------

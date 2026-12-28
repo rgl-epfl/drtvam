@@ -543,14 +543,14 @@ These are not in a section, but at the top level of the file.
     * - ``spp``
       - int
       - 4, fast mode: 1
-      - Number of rays per pixel for the dose during the optimization. We recommend the same value for ``spp``, ``spp_grad`` and ``spp_ref``, see :ref:`config_spp`.
+      - Number of rays per pixel for the dose during the optimization. Usually, this is the only one of the three which you need, see :ref:`config_spp`.
     * - ``spp_grad``
       - int
       - ``spp``
       - Number of rays per pixel for the gradient, see :ref:`config_spp`.
     * - ``spp_ref``
       - int
-      - 16, fast mode: 1
+      - 2 * ``spp``, fast mode: 1
       - Number of rays per pixel for the final dose, see :ref:`config_spp`.
     * - ``regular_sampling``
       - bool
@@ -689,13 +689,13 @@ All four entries are **required**: ``x`` and ``y`` are the column and the row of
 
 Rays per pixel: spp, spp_grad and spp_ref
 -----------------------------------------
-**Recommendation: use the same value for all three.**
+**Recommendation: only set** ``spp``. The other two follow automatically: ``spp_grad`` has the same value, and ``spp_ref`` is twice as large.
 
 .. code-block:: json
 
-    "spp": 16,
-    "spp_grad": 16,
-    "spp_ref": 16
+    "spp": 16
+
+This is the same as ``"spp": 16, "spp_grad": 16, "spp_ref": 32``. If you set them yourself, do not use lower values than ``spp``.
 
 *spp* means *samples per pixel*: the number of rays which are traced for each pixel of each pattern. The rays have random positions in the pixel, random directions in the
 aperture of a lens, and are scattered randomly. More rays give less noise, but the time is proportional to them.
@@ -717,7 +717,7 @@ aperture of a lens, and are scattered randomly. More rays give less noise, but t
       - Only the dose at the end: ``final.exr``, the histogram, the IoU and the threshold
       - The patterns do not change, but the result looks worse than it is.
 
-With the same value, the final result has the same accuracy as the optimization, and there are no surprises. For example, a small benchy in a scattering resin with
+The final dose is calculated only once, so a higher ``spp_ref`` costs almost no time. A low value is misleading: a small benchy in a scattering resin with
 ``spp`` = ``spp_grad`` = 16 has a reported IoU of 1.0 with ``spp_ref`` = 16, but only 0.92 with ``spp_ref`` = 1. These are the same patterns.
 
 **Which value?**
@@ -727,9 +727,9 @@ With the same value, the final result has the same accuracy as the optimization,
     :header-rows: 1
 
     * - Setup
-      - All three values
+      - ``spp``
     * - Collimated projector without scattering
-      - Do not specify them. The :ref:`fast mode <fast_mode>` uses 1.
+      - Do not specify it. The :ref:`fast mode <fast_mode>` uses 1 for all three.
     * - Lens or telecentric projector, or ``"transmission_only": false``
       - At least 10
     * - Scattering resin
@@ -738,7 +738,7 @@ With the same value, the final result has the same accuracy as the optimization,
 To check if a value is sufficient, simulate the final patterns again with a much higher ``spp_ref``, see :ref:`forward_projection`. If the histogram is the same, it was
 sufficient.
 
-If you do not specify them and the fast mode is not used, the defaults are ``spp`` = 4, ``spp_grad`` = ``spp`` and ``spp_ref`` = 16.
+If you do not specify ``spp`` and the fast mode is not used, it is 4.
 
 .. _config_complete:
 

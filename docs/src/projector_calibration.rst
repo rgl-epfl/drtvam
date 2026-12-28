@@ -172,7 +172,7 @@ Some remarks:
 - **Target:** it is irrelevant for this example, but it is required to run the simulation.
 - **Number of rays:** we shoot a total of 8000 rays per pixel, as defined by the ``spp_ref`` parameter. More rays make the results more accurate.
   In an optimization, such high values for the ``spp`` parameters result in very long optimizations.
-  So values around 100 (``spp=100``, ``spp_ref=100`` and ``spp_grad=100``) are more realistic and sufficient for most applications.
+  So values around 100 (``spp=100``, the others :ref:`follow automatically <config_spp>`) are more realistic and sufficient for most applications.
 
 .. _calibrate_lens:
 

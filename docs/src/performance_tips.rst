@@ -145,7 +145,7 @@ Force or disable the fast mode
     * - ``"fast_mode": true``
       - Always used. ``spp``, ``spp_ref`` and ``spp_grad`` are set to 1.
     * - ``"fast_mode": false``
-      - Never used. The defaults are then ``spp`` = 4, ``spp_ref`` = 16, ``spp_grad`` = ``spp`` and ``regular_sampling`` = false.
+      - Never used. The defaults are then ``spp`` = 4, ``spp_grad`` = ``spp``, ``spp_ref`` = 2 * ``spp`` and ``regular_sampling`` = false.
 
 You can also use ``-Dfast_mode=false`` in the command line, for example to compare both.
 
@@ -328,7 +328,7 @@ The time is proportional to the number of samples per pixel. There are three of 
 - ``spp_grad`` for the gradient,
 - ``spp_ref`` only for the final result.
 
-We recommend the same value for all three, see :ref:`config_spp`. To test whether it is sufficient, simulate the final patterns again with a much higher ``spp_ref``.
+Usually, you only set ``spp``: by default, ``spp_grad`` has the same value, and ``spp_ref`` is twice as large, see :ref:`config_spp`. To test whether it is sufficient, simulate the final patterns again with a much higher ``spp_ref``.
 
 ``regular_sampling`` starts the ray at the center of each pixel instead of a random position. This avoids noise, but it means that there is
 always one ray per pixel, no matter which ``spp`` or ``spp_ref`` is used.

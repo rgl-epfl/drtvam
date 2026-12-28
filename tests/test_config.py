@@ -271,6 +271,22 @@ def test_automatic_fast_mode(changes, reason):
         assert len(reasons) == 1 and reason in reasons[0]
 
 
+@pytest.mark.parametrize("changes, expected", [
+    # (spp, spp_grad) during the optimization, and spp of the final dose
+    ({'fast_mode': False}, (4, 4, 8)),
+    ({'spp': 3}, (3, 3, 6)),
+    ({'spp': 3, 'spp_grad': 2, 'spp_ref': 5}, (3, 2, 5)),
+    ({}, (1, 1, 1)),
+    ({'fast_mode': True, 'spp': 3}, (1, 1, 1)),
+])
+def test_spp(changes, expected, tmp_path, monkeypatch):
+    calls = []
+    render = mi.render
+    monkeypatch.setattr(mi, 'render', lambda *args, **kwargs: calls.append((kwargs['spp'], kwargs.get('spp_grad'))) or render(*args, **kwargs))
+    optimize(MINIMAL | {'projector': {'pixel_size': 0.05} | SMALL, 'output': str(tmp_path), 'n_steps': 1} | changes)
+    assert calls[0] == expected[:2] and calls[-1] == (expected[2], None)
+
+
 @pytest.mark.parametrize("variant_name", ['llvm_ad_mono', 'cuda_ad_mono'])
 def test_optimize(variant_name, tmp_path, capsys):
     if variant_name not in mi.variants() or not dr.has_backend(getattr(dr.JitBackend, variant_name[:4].upper())):

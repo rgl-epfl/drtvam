@@ -306,7 +306,7 @@ In this case the chief rays are parallel to each other and have a numerical aper
 It is identical to the example for the collimated projector, except the 
 ``aperture_radius`` and ``focus_distance`` parameters are added to model the cone of light rays.
 If you use such a projector with a non-zero aperture radius, you need to sample more rays per pixel (to capture the effect of the defocus blur).
-The parameters ``spp``, ``spp_ref`` and ``spp_grad`` need to be changed, as shown in :ref:`Real World Example <real_world_examples_spp>`. 
+Increase ``spp`` for this (``spp_grad`` and ``spp_ref`` follow automatically), as shown in :ref:`Real World Example <real_world_examples_spp>`. 
 
 .. _lens_projector:
 
