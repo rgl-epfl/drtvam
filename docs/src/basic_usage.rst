@@ -58,6 +58,8 @@ simulation, but fail in the print:
     * - ``print_time``, ``diffusion_coefficient`` and ``number_time_steps``
       - Only for the :ref:`physical model <config_physical_model>` ``inhibitor_diffusion``.
 
+**Also check the refractive index of the vial**, ``vial.ior``. It is optional, and the default is 1.5 for glass. See :ref:`recipe_vial_ior` for other materials.
+
 If something is missing, Dr.TVAM stops and lists all missing values:
 
 .. code-block:: text
@@ -187,7 +189,7 @@ The container, in the section ``vial``. All types are described in :doc:`plugin_
     * - ``ior``
       - number
       - 1.5 (glass)
-      - Refractive index of the vial (``cylindrical``, ``square`` and ``custom``).
+      - Refractive index of the vial itself, e.g. glass (``cylindrical``, ``square`` and ``custom``). The resin has its own ``medium.ior``. See :ref:`recipe_vial_ior`.
     * - ``ior_outer``, ``ior_inner``
       - number
       - 1.5 (glass)

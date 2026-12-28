@@ -59,7 +59,9 @@ All lengths are in mm. These are the values which Dr.TVAM cannot know:
 
 **Everything else has a default:**
 
-- The glass has a refractive index of 1.5, and is surrounded by air. The resin absorbs light without scattering (``albedo`` is 0).
+- The glass of the vial has a refractive index of 1.5 (``ior`` of the ``vial``, not to be confused with the ``ior`` of the ``medium``). See :ref:`recipe_vial_ior` for other
+  materials. The vial is surrounded by air (``ior_surrounding`` is 1).
+- The resin absorbs light without scattering (``albedo`` is 0).
 - The projector is ``collimated``, which means that it emits parallel rays. It shows 400 patterns with 400 x 400 pixels during one rotation, so the image is 8 mm x 8 mm.
 - The ``sensor`` is the grid of voxels in which the dose is calculated. A voxel is as large as a pixel, and the volume is 10% larger than the boat.
 - The ``loss`` defines the goal of the optimization: the voxels of the object should receive a dose between ``tu`` = 0.95 and 1. All others should stay below

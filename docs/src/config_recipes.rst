@@ -29,6 +29,8 @@ All other options have defaults, see the :ref:`list of all options <basic_usage>
       - ``target``
     * - :ref:`use another vial <recipe_vial>`
       - ``vial.type``, ``ior_surrounding``
+    * - :ref:`change the refractive index of the vial <recipe_vial_ior>`
+      - ``vial.ior``
     * - :ref:`use a scattering resin <recipe_scattering>`
       - ``albedo``, ``phase``, ``spp``, ``progressive``
     * - :ref:`use an LED or a lens projector <recipe_projector>`
@@ -138,6 +140,45 @@ If you set ``max_depth``, use at least 7: the light passes six surfaces before i
         "filename_vial_inner": "inner.ply",
         "medium": {"ior": 1.4849, "extinction": 0.054}
     }
+
+.. _recipe_vial_ior:
+
+Refractive index of the vial
+----------------------------
+``ior`` of the ``vial`` is the refractive index of its wall. The default is 1.5 for glass:
+
+.. code-block:: json
+
+    "vial": {
+        "r_int": 7,
+        "r_ext": 8,
+        "ior": 1.47,
+        "medium": {"ior": 1.4849, "extinction": 0.054}
+    }
+
+There are three refractive indices, from the inside to the outside:
+
+.. list-table::
+    :widths: 28 22 50
+    :header-rows: 1
+
+    * - Key
+      - Default
+      - Meaning
+    * - ``vial.medium.ior``
+      - **required**
+      - The resin
+    * - ``vial.ior``
+      - 1.5
+      - The wall of the vial. Rough values for visible light: fused silica 1.46, borosilicate glass 1.47, PMMA 1.49, soda-lime glass 1.52, polystyrene 1.59. They are
+        slightly higher at 405 nm.
+    * - ``vial.ior_surrounding``
+      - 1.0 (air)
+      - Around the vial, for example an index matching bath
+
+The one of the wall is the least important in a round vial, because the refraction at its two surfaces nearly cancels out if the wall is thin. For the 4 mm benchy, patterns
+which are optimized for 1.5 still have an IoU of 1.0 if the real value is between 1.4 and 1.6. The resin and the surrounding medium determine the refraction, so
+measure these two more carefully.
 
 .. _recipe_scattering:
 
