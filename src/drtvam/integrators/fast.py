@@ -442,6 +442,30 @@ class FastVolumeIntegrator(VolumeIntegrator):
         if dr.grad_enabled(projector.active_data):
             dr.backward_from(projector.active_data * grad, dr.ADFlag.ClearInterior | dr.ADFlag.AllowNoGrad)
 
+    def find_pixels(self, scene, sensor, volume, block_size=2**27):
+        """
+        Returns the active pixels of the projector whose light reaches a voxel in which `volume` is larger than 0. All other
+        pixels are not useful to print this volume.
+        """
+        sensor, projector = self._setup(scene, sensor)
+        pixels, data = projector.active_pixels, projector.active_data
+        size, found = dr.width(pixels), []
+        try:
+            with dr.suspend_grad():
+                # Limit the memory for large projectors
+                for first in range(0, size, block_size):
+                    n = min(block_size, size - first)
+                    block = dr.gather(mi.UInt32, pixels, dr.arange(mi.UInt32, n) + first)
+                    dr.eval(block)
+                    projector.active_pixels, projector.active_data = block, dr.zeros(mi.Float, n)
+                    selected = dr.compress(self._backward(scene, sensor, projector, volume) > 0)
+                    if dr.width(selected) > 0:
+                        found.append(dr.gather(mi.UInt32, block, selected))
+                        dr.eval(found[-1])
+        finally:
+            projector.active_pixels, projector.active_data = pixels, data
+        return dr.concat(found) if found else mi.UInt32()
+
     def _setup(self, scene, sensor):
         if isinstance(sensor, int):
             sensor = scene.sensors()[sensor]

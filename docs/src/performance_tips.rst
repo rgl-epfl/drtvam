@@ -277,7 +277,8 @@ Filter Radon
 
     "filter_radon": true
 
-This disables all pixels whose rays never hit the target. The smaller the target compared to the projected image, the larger the speedup:
+This disables all pixels whose rays never hit the target. In the fast mode, it takes less than a second to find them (0.3 s for 400 patterns with 400 x 400 pixels on an RTX
+3060, and 2 s for 1000 patterns with 1024 x 768 pixels). The smaller the target compared to the projected image, the larger the speedup:
 if the target is only 3 mm wide but the DMD 20 mm, most of the pixels do not contribute. Often, the speedup is 2-10x.
 
 .. image:: resources/performance/histogram_filter_radon.png

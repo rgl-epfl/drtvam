@@ -115,7 +115,7 @@ All options
       - Diffusion coefficient of the inhibitor in mm²/s
     * - ``physical_model.number_time_steps``
       - **required** for ``inhibitor_diffusion``
-      - Number of time steps of the print, see :ref:`oxygen_time_steps`.
+      - Number of rotations of the vial during the print, see :ref:`oxygen_time_steps`.
     * - ``print_time``
       - **required** for ``inhibitor_diffusion``
       - Duration of the real print in s. It is not inside of ``physical_model``.
@@ -150,7 +150,7 @@ With diffusion during the print
         "loss": {"tp": 0.4, "top": 0.8, "tinhibitor": 0}
     }
 
-The print is divided into :math:`N` = ``number_time_steps`` steps with the duration :math:`\Delta t` = ``print_time`` / :math:`N`. Each one gets the same dose
+The print is divided into :math:`N` = ``number_time_steps`` steps, one for each rotation of the vial, with the duration :math:`\Delta t` = ``print_time`` / :math:`N`. Each one gets the same dose
 :math:`d / N`. The steps are:
 
 .. math::
@@ -240,18 +240,23 @@ of 40, the IoU is 0.991.
 
 Number of time steps
 ~~~~~~~~~~~~~~~~~~~~
-A good start is
+**Use the number of rotations of the vial during the print.** With each rotation, all patterns are projected once, so each voxel gets the same dose again. This is one step of
+the model:
 
 .. math::
 
-   N \approx \frac{D \cdot t}{2 \cdot \text{voxel size}^2}
+   \text{number_time_steps} = \text{number of rotations} = \frac{\text{print_time} \cdot \text{rotation speed in degrees per second}}{360}
 
-which is 12 for the example above. Then, the diffusion of one step is about 2 voxels wide.
+For example, 10 rotations in 10 s, so the vial rotates with 360 degrees per second. Change ``print_time`` as well if you change the number of rotations with the same speed.
 
-- **Not less than about 5:** all light of a step consumes the inhibitor before new inhibitor can diffuse into the voxel.
-- **Not more than 10 times this value:** the diffusion of one step is smaller than a voxel, and the calculated diffusion is too weak. Many steps also need more memory.
+The simulation has two limits:
 
-To check it, simulate the final patterns again with more steps (see :ref:`oxygen_forward`). The patterns above were optimized with 10 steps, and simulated with others:
+- **Less than about 5 rotations:** the result is only a rough approximation. The model adds the light of a whole rotation at once, and then the inhibitor diffuses. In the real
+  print, both happen at the same time.
+- **Many rotations with large voxels:** if :math:`N > 5 D t / \text{voxel size}^2`, the diffusion of one step is smaller than a voxel, and the calculated diffusion is too weak.
+  This is 120 for the example above. Then use this value instead of the number of rotations. The result hardly changes, but it is faster and needs less memory.
+
+The patterns above were optimized for 10 rotations, and simulated with other numbers of rotations in the same ``print_time`` (see :ref:`oxygen_forward`):
 
 .. list-table::
     :widths: 40 10 10 10 10 10 10
@@ -389,7 +394,7 @@ This is the comparison of the figure at the top. Other useful changes:
 
 - ``-Dtime=1.5``: 1.5 times more dose.
 - ``-Dphysical_model.type=inhibitor``: no diffusion during the print.
-- ``-Dphysical_model.number_time_steps=20``: more accurate diffusion.
+- ``-Dphysical_model.number_time_steps=20``: 20 rotations in the same time, i.e. a faster rotation.
 - ``-Dprint_time=30``: a slower print with the same dose.
 
 Always use another ``output``, otherwise the original results are replaced.

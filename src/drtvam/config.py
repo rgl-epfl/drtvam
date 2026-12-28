@@ -139,7 +139,7 @@ def _check_required(config):
         require(config, '', {'print_time': "duration of the print in seconds, for the diffusion"})
         require(config['physical_model'], 'physical_model', {
             'diffusion_coefficient': "diffusion coefficient of the inhibitor (length unit of the config squared per second)",
-            'number_time_steps': "number of time steps for the diffusion",
+            'number_time_steps': "number of rotations of the vial during the print",
         })
 
     if missing:

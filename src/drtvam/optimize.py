@@ -222,18 +222,25 @@ def optimize(config, patterns_fwd=None):
     if filter_radon:
         # Deactivate pixels where the Radon transform is zero
         print("'filter_radon': searching all pixels which are needed for the target ...", flush=True)
-        radon_integrator = mi.load_dict({
-            'type': 'radon',
-            'max_depth': max_depth,
-            'rr_depth': rr_depth,
-            'print_time': time,
-            'transmission_only': transmission_only
-        })
-        # `mi.render` returns the content of the film since Mitsuba 3.10, but this is not a volume
-        radon = radon_integrator.render(scene, spp=config.get('spp_filter_radon', 4))
+        if fast_mode:
+            # The patterns are not needed here, so do not keep them in the memory
+            params[patterns_key] = dr.zeros(mi.Float, dr.width(params[pixels_key]))
+            params.update()
+            active_pixels = integrator.find_pixels(scene, sensor, target)
+        else:
+            radon_integrator = mi.load_dict({
+                'type': 'radon',
+                'max_depth': max_depth,
+                'rr_depth': rr_depth,
+                'print_time': time,
+                'transmission_only': transmission_only
+            })
+            # `mi.render` returns the content of the film since Mitsuba 3.10, but this is not a volume
+            radon = radon_integrator.render(scene, spp=config.get('spp_filter_radon', 4))
 
-        active_pixels = dr.compress(radon.array > 0.) + dr.opaque(mi.UInt32, 0) # Hack to get the result of compress to only use its actual size
-        dr.eval(active_pixels)
+            active_pixels = dr.compress(radon.array > 0.) + dr.opaque(mi.UInt32, 0) # Hack to get the result of compress to only use its actual size
+            dr.eval(active_pixels)
+            del radon, radon_integrator
 
         if len(active_pixels) == 0:
             raise ValueError("No active pixels found in the Radon transform.")
@@ -245,7 +252,6 @@ def optimize(config, patterns_fwd=None):
         total = projector.n_patterns * projector.res.x * projector.res.y
         print(f"'filter_radon': {len(active_pixels) / 1e6:.3g} of {total / 1e6:.3g} million pixels are used ({len(active_pixels) / total:.0%}).")
 
-        del radon, radon_integrator
         dr.flush_malloc_cache()
         dr.sync_thread()
 

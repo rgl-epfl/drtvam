@@ -276,6 +276,50 @@ def test_active_pixels(variant):
 
 
 @pytest.mark.parametrize("variant", VARIANTS)
+@pytest.mark.parametrize("vial", VIALS.values(), ids=VIALS.keys())
+@pytest.mark.parametrize("split_rows", [False, True])
+def test_find_pixels(variant, vial, split_rows):
+    """Exactly the pixels which illuminate the target are found"""
+    mi.set_variant(variant)
+    scene = build_scene(vial, projector={'cropx': 50, 'crop_offset_x': 3})
+    sensor, projector = scene.sensors()[0], scene.emitters()[0]
+    params = mi.traverse(scene)
+    key = 'projector.active_data'
+    pixels = projector.active_pixels.numpy()
+    params[key] = mi.Float(random_array(len(pixels), 1))
+    params.update()
+
+    volume = np.zeros(sensor.film().data.shape, dtype=np.float32)
+    # Also in the resin of the double vial
+    volume[3:6, 15:20, 37:41] = 1
+    volume = mi.TensorXf(volume)
+    fast_integrator, usual = load_integrators(split_rows)
+    found = fast_integrator.find_pixels(scene, sensor, volume)
+    # Nothing changes, and the size of the blocks does not matter
+    assert dr.width(projector.active_data) == len(pixels) and dr.max(projector.active_data)[0] > 0
+    assert np.array_equal(projector.active_pixels.numpy(), pixels)
+    blocks = fast_integrator.find_pixels(scene, sensor, volume, block_size=777)
+    assert np.array_equal(found.numpy(), blocks.numpy())
+    assert 0 < dr.width(found) < 0.5 * len(pixels)
+
+    # The other pixels do not illuminate the target, and without the found ones there is no light
+    dose = lambda data, integrator: np.sum(simulate(scene, params, integrator, data) * volume.numpy())
+    is_found = np.isin(pixels, found.numpy())
+    integrators = [fast_integrator] if split_rows else [fast_integrator, usual]
+    for integrator in integrators:
+        assert dose(np.where(is_found, 0, 1), integrator) <= 1e-6 * dose(np.ones(len(pixels)), integrator)
+    # Each found pixel is needed
+    for i in np.random.default_rng(0).choice(np.flatnonzero(is_found), 5, replace=False):
+        assert dose(np.arange(len(pixels)) == i, fast_integrator) > 0
+
+
+def simulate(scene, params, integrator, data):
+    params['projector.active_data'] = mi.Float(np.asarray(data, dtype=np.float32))
+    params.update()
+    return mi.render(scene, params, integrator=integrator, spp=1).numpy()
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
 def test_no_light(variant):
     mi.set_variant(variant)
     # All pixels are above the sensor

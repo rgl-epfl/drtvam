@@ -535,7 +535,7 @@ These are not in a section, but at the top level of the file.
     * - ``spp_filter_radon``
       - int
       - 4
-      - Number of rays per pixel to find these pixels.
+      - Number of rays per pixel to find these pixels. Not used in the fast mode, which finds them directly from the voxels of the target.
     * - ``filter_corner``
       - section
       - none
@@ -660,7 +660,7 @@ By default, the dose is the absorbed light. A physical model calculates the poly
     * - ``number_time_steps``
       - int
       - **required**
-      - ``inhibitor_diffusion``: number of time steps for the diffusion.
+      - ``inhibitor_diffusion``: number of rotations of the vial during the print, see :ref:`oxygen_time_steps`.
     * - ``inhibitor_init``
       - text
       - 1 everywhere
