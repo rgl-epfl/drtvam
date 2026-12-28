@@ -21,6 +21,18 @@ class TVAMIntegrator(mi.ad.integrators.common.ADIntegrator):
         # Shoot from the center of the pixels only
         self.regular_sampling = props.get('regular_sampling', False)
 
+        # Order in which rays are traced: 'pattern' (pattern by pattern), 'slice' (DMD row by
+        # row, all patterns of a row together) or 'auto' ('slice' for dose volumes larger than
+        # ray_order_min_mb). With a collimated projector each DMD row lights one z-slice, so in
+        # slice order the rays in flight write to a few slices only, which stay in the GPU cache.
+        self.ray_order = props.get('ray_order', 'auto')
+        if self.ray_order not in ('auto', 'pattern', 'slice'):
+            raise ValueError(f"[{self.__class__.__name__}] ray_order must be 'auto', 'pattern' or 'slice', "
+                             f"got '{self.ray_order}'.")
+        # From this size, it is faster on a GPU with a small L2 cache (3 MB on an RTX 3060), and not slower on others
+        self.ray_order_min_mb = props.get('ray_order_min_mb', 4.)
+        self._sorted = None
+
     def parse_scene(self, scene: mi.Scene):
         target_shape = None
         medium = None
@@ -67,19 +79,52 @@ class TVAMIntegrator(mi.ad.integrators.common.ADIntegrator):
         sampler.seed(seed, wavefront_size)
         return sampler, spp
 
+    def use_slice_order(self, sensor: mi.Sensor) -> bool:
+        if self.ray_order != 'auto':
+            return self.ray_order == 'slice'
+        n_bytes = 4 * dr.prod(sensor.film().data.shape)
+        return n_bytes > self.ray_order_min_mb * 2**20
+
+    def sorted_pixels(self, emitter: TVAMProjector, sensor: mi.Sensor):
+        """
+        Indices into the active pixel arrays in the order in which the pixels are traced, or None to trace them in their stored order.
+        """
+        if not self.use_slice_order(sensor) or emitter.active_size() == 0:
+            return None
+        # The order only depends on the active pixels, so sort them only once
+        pixels, size = emitter.active_pixels, tuple(emitter.size())
+        if self._sorted is not None and self._sorted[0].index == pixels.index and self._sorted[1] == size:
+            return self._sorted[2]
+
+        # Sort by (row, pattern, column): scatter each index to its key, then read the occupied keys back in increasing order
+        n_patterns, h, w = size
+        pattern, row, col = pixels // (h * w), (pixels // w) % h, pixels % w
+        order = dr.zeros(mi.UInt32, n_patterns * h * w)
+        dr.scatter(order, dr.arange(mi.UInt32, len(pixels)) + 1, (row * n_patterns + pattern) * w + col)
+        order = dr.gather(mi.UInt32, order, dr.compress(order != 0)) - 1
+        dr.eval(order)
+        # Another reference to the pixels, because `params.update()` replaces the content of the existing one. Hence, their index cannot be
+        # used by another variable
+        self._sorted = (mi.UInt32(pixels), size, order)
+        return order
+
     def sample_rays(
         self,
         scene: mi.Scene,
         emitter: DMD,
         sampler: mi.Sampler,
+        order: mi.UInt32 = None,
     ) -> Tuple[mi.RayDifferential3f, mi.Spectrum, mi.Vector2f, mi.Float]:
 
         n_patterns, h, w = emitter.size()
         spp = sampler.sample_count()
 
         # Compute discrete sample position
-        idx = dr.repeat(emitter.active_pixels, spp)
-        L = dr.repeat(emitter.active_data, spp)
+        pixels, data = emitter.active_pixels, emitter.active_data
+        if order is not None:
+            pixels, data = dr.gather(mi.UInt32, pixels, order), dr.gather(mi.Float, data, order)
+        idx = dr.repeat(pixels, spp)
+        L = dr.repeat(data, spp)
         emitter_idx = idx // (h * w)
         pixel_idx = idx % (h * w)
 

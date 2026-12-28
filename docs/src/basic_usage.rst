@@ -953,6 +953,11 @@ These are not in a section, but at the top level of the file.
       - bool
       - ``false``, fast mode: ``true``
       - Use one ray from the center of each pixel instead of random positions. ``spp``, ``spp_grad`` and ``spp_ref`` are ignored. See :ref:`regular_sampling`.
+    * - ``ray_order``
+      - text
+      - ``"auto"``
+      - Order in which the rays are traced without the fast mode: ``pattern`` (one pattern after the other), ``slice`` (one row of all patterns after the other) or ``auto`` (``slice`` for more than
+        about 100 x 100 x 100 voxels). It only changes the speed, see :ref:`performance_ray_order`.
     * - ``transmission_only``
       - bool
       - ``true``

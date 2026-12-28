@@ -64,6 +64,7 @@ Dr. TVAM 0.10.0
 - ``filter_corner.dist`` is half of ``w_ext`` by default for square vials.
 - The documentation explains ``spp``, ``spp_grad`` and ``spp_ref``. Usually, only ``spp`` is needed, see :ref:`config_spp`.
 - ``filter_radon`` is much faster with the fast mode, needs less memory, and prints how many pixels are active. The pixels are determined from the voxels of the target instead of its mesh.
+- Faster simulations without the fast mode: the rays are traced in another order, which is up to 2x faster for large volumes. It can be changed with ``ray_order``. See :ref:`performance_ray_order` and `[#80] <https://github.com/rgl-epfl/drtvam/pull/80>`_ by ``lnuic``.
 - Add a :ref:`comparison with other software <performance_comparison>`.
 - Warnings are yellow and red in the terminal. Set the environment variable ``NO_COLOR=1`` to disable the colors.
 - The warning about a projector which is not wide enough is exact for all vials now, because it uses the pixels which see the target. It contains the number of affected patterns.

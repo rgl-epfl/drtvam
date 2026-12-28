@@ -370,6 +370,52 @@ in all other pixels.
 .. image:: resources/performance/filter_radon.png
   :width: 200
 
+.. _performance_ray_order:
+
+Ray order
+---------
+**When:** automatic. It speeds up the simulation without the fast mode, for example for lens projectors.
+
+A row of the projector illuminates only a few slices of the volume. If the same row of all patterns is traced at once (``slice``), the GPU only writes to a small part of the volume,
+which fits into its cache. This changes the speed, but not the result. The speedup of a single simulation on an RTX 3060, compared to one pattern after the other (``pattern``):
+
+.. list-table::
+    :widths: 40 20 20 20
+    :header-rows: 1
+
+    * - Setup
+      - Voxels
+      - Simulation
+      - Gradient
+    * - Collimated, one ray per pixel
+      - 100 x 100 x 100
+      - 1.2x
+      - 1.2x
+    * - Collimated, one ray per pixel
+      - 200 x 200 x 200
+      - 1.7x
+      - 1.6x
+    * - Collimated, one ray per pixel
+      - 400 x 400 x 400
+      - 2.2x
+      - 1.8x
+    * - Lens
+      - 200 x 200 x 200
+      - 1.8x
+      - 1.4x
+    * - Lens
+      - 400 x 400 x 400
+      - 1.6x
+      - 1.6x
+    * - Scattering resin
+      - 300 x 300 x 300
+      - 1.1x
+      - 1.0x
+
+Scattered rays leave their slice, so there is almost no speedup.
+
+The :ref:`fast mode <fast_mode>` always works like this: it processes 8 or 16 neighbouring slices at once for all patterns, so ``ray_order`` has no effect there.
+
 .. _performance_transmission_only:
 
 Transmission only

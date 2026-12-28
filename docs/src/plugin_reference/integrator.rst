@@ -55,6 +55,16 @@ It takes the following parameters:
       - Whether light paths should start from the center of each projector pixel
         or not. By default, paths start from a random position within one pixel.
 
+    * - ``ray_order``
+      - ``str``
+      - ``'auto'``
+      - Order in which paths are traced: ``'pattern'`` (pattern by pattern),
+        ``'slice'`` (projector row by row, all patterns of a row together) or
+        ``'auto'``. Slice order keeps the dose writes of a projector in the GPU
+        cache, which is faster for dose volumes that do not fit in it. ``'auto'``
+        uses slice order when the dose volume is larger than
+        ``ray_order_min_mb`` (4 MB by default). See :ref:`performance_ray_order`.
+
     * - ``print_time``
       - ``float``
       - 1.0
