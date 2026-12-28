@@ -118,12 +118,15 @@ def refract(direction, normal, n_out, n_in):
     return n1 / n2 * tangent + np.sign(direction @ normal) * cos_t * normal, 1 - (r_s**2 + r_p**2) / 2
 
 
-def reference(vial, patterns, center=CENTER, size=SIZE, res=RES, pixel_size=PROJECTOR['pixel_size'], lens=False, offset=True):
+def reference(vial, patterns, center=CENTER, size=SIZE, res=RES, pixel_size=PROJECTOR['pixel_size'], lens=False, offset=None):
     """
     Independent simulation of one layer of patterns with shape [n_patterns, resx].
 
-    Mitsuba moves a ray by ~1e-4 mm after each surface, so it does not hit the same surface again. `offset` does the same.
+    Mitsuba moves a ray slightly after each surface, so it does not hit the same surface again. `offset` does the same as the
+    versions before 3.10, and it is enabled for them by default.
     """
+    if offset is None:
+        offset = OLD_OFFSET
     lower, voxel = (center - size / 2)[:2], (size / res)[:2]
     dose = np.zeros((res[1], res[0]))
     for (k, i), power in np.ndenumerate(patterns):
@@ -158,8 +161,16 @@ def reference(vial, patterns, center=CENTER, size=SIZE, res=RES, pixel_size=PROJ
     return dose * PROJECTOR['pixel_size']**2 / np.prod(size / res)
 
 
-# In round vials, the fast integrator uses the mean path of all angles. But the offset depends on the angle.
-LIMITS = {'volumeintegrator': 1e-5, 'fastvolumeintegrator': 2e-4}
+# Before version 3.10, Mitsuba moves all rays by ~1e-4 mm. This is known, and included in the reference.
+OLD_OFFSET = not hasattr(mi.SurfaceInteraction3f, 'p_err')
+
+
+def limit(integrator, vial):
+    if OLD_OFFSET:
+        # In round vials, the fast integrator uses the mean path of all angles. But the offset depends on the angle.
+        return 1e-5 if integrator == 'volumeintegrator' else 2e-4
+    # The offset is much smaller now, except for meshes
+    return 1e-3 if vial == 'square' else 1e-4
 
 
 def error(a, b):
@@ -173,7 +184,7 @@ def test_reference(variant, integrator, vial):
     mi.set_variant(variant)
     patterns = np.random.default_rng(0).random((7, 1, 50))
     dose = simulate(build_scene(VIALS[vial]), patterns, integrator)[0]
-    assert error(dose, reference(vial, patterns[:, 0])) < LIMITS[integrator]
+    assert error(dose, reference(vial, patterns[:, 0])) < limit(integrator, vial)
     # The error of the offset itself is small
     assert error(dose, reference(vial, patterns[:, 0], offset=False)) < 2e-3
 
@@ -186,7 +197,7 @@ def test_other_projectors(variant, projector, vial):
     patterns = np.random.default_rng(7).random((7, 1, 50))
     # With a tiny aperture, there is one ray per pixel again
     scene = build_scene(VIALS[vial], {'type': projector, 'aperture_radius': 1e-6, 'focus_distance': 20.})
-    assert error(simulate(scene, patterns)[0], reference(vial, patterns[:, 0], lens=projector == 'lens')) < 1e-5
+    assert error(simulate(scene, patterns)[0], reference(vial, patterns[:, 0], lens=projector == 'lens')) < limit('volumeintegrator', vial)
 
 
 @pytest.mark.parametrize("variant", VARIANTS)
@@ -199,7 +210,7 @@ def test_layers(variant, integrator):
     dose = simulate(build_scene(VIALS['cylindrical'], {'resy': 3}, center, size, (*RES[:2], 4)), patterns, integrator)
     assert np.all(dose[0] == 0)
     for z in range(1, 4):
-        assert error(dose[z], reference('cylindrical', patterns[:, 3 - z])) < LIMITS[integrator]
+        assert error(dose[z], reference('cylindrical', patterns[:, 3 - z])) < limit(integrator, 'cylindrical')
 
 
 @pytest.mark.parametrize("variant", VARIANTS)
