@@ -3,6 +3,8 @@ import glob
 import json
 import os
 import re
+import shutil
+import subprocess
 import textwrap
 
 import pytest
@@ -81,3 +83,18 @@ def test_minimal():
     assert fast_mode_reasons(config, mi.load_dict(load_scene(config))) == []
     # The size is mentioned in the documentation
     assert [config['sensor']['film'][key] for key in ('resx', 'resy', 'resz')] == [114, 176, 220]
+
+
+def test_images():
+    """All images and downloads exist, and git does not ignore them"""
+    missing = []
+    for name in FILES:
+        with open(name) as f:
+            text = f.read()
+        for path in re.findall(r"(?:image|figure):: (\S+)|:download:`[^`]*<(\S+)>`", text):
+            path = os.path.normpath(os.path.join(os.path.dirname(name), "".join(path)))
+            if not path.startswith("http") and not os.path.exists(path):
+                missing.append(f"{name}: {path}")
+            if os.path.isdir('.git') and shutil.which('git') and not subprocess.run(['git', 'ls-files', path], capture_output=True).stdout:
+                missing.append(f"{name}: {path} is not in git")
+    assert missing == []

@@ -4,6 +4,8 @@ data/*
 *.npz
 *.npy
 *.png
+# The images of the documentation
+!docs/src/resources/**/*.png
 *.vol
 output*/
 .ipynb_checkpoints/
