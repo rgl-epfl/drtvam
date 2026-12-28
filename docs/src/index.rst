@@ -4,6 +4,10 @@ Dr.TVAM
 `Dr.TVAM <https://github.com/rgl-epfl/drtvam>`_ calculates the light patterns for tomographic volumetric additive manufacturing (TVAM). It simulates the light in the
 vial with the `Mitsuba 3 <https://github.com/mitsuba-renderer/mitsuba3>`_ renderer, and optimizes the patterns with differentiable (inverse) rendering.
 
+.. important::
+
+   Dr.TVAM is strictly for academic, non-commercial use. See the :ref:`license <license>`.
+
 Quickstart
 ----------
 
@@ -113,8 +117,8 @@ This is the documentation of Dr.TVAM |release|. Use the menu in the bottom right
 
 License
 -------
-Dr.TVAM is provided as free, open-source software under a non-commercial licence. It may be used freely for academic purposes, but should not be used under any
-circumstances for commercial purposes.
+Dr.TVAM is strictly for academic use. It is free for this purpose, but it must not be used under any circumstances for commercial purposes. Publications have to contain
+the sentence "This work is built on Dr.TVAM". See the :ref:`license page <license>` for a summary and the full text.
 
 Citation
 --------
@@ -191,6 +195,7 @@ See :ref:`references` for all publications with Dr.TVAM, and the repositories wi
     :caption: About
 
     references
+    license
     release_notes
     release
 

@@ -15,6 +15,7 @@
 
 Dr.TVAM calculates the light patterns for tomographic volumetric additive manufacturing (TVAM): 3D printing in a rotating vial, in under a minute.
 It simulates the light with the [Mitsuba renderer](https://www.mitsuba-renderer.org/) and optimizes the patterns on the GPU with differentiable rendering.
+It is free, but **strictly for [academic, non-commercial use](#license)**.
 
 > **Online workshop in spring 2027:** after the first one in 2026, there will be another one. [Sign up here](https://forms.office.com/e/3E0SeYUR1X?origin=lprLink) to receive the details.
 
@@ -120,7 +121,11 @@ Setup: a benchy with a size of 10 mm, pixel size of 25 µm, 400 x 400 pixels on 
 - **Documentation:** [drtvam.readthedocs.io](https://drtvam.readthedocs.io/en/latest/), including [common mistakes](https://drtvam.readthedocs.io/en/latest/common_mistakes.html)
 - **Questions or problems:** [open an issue](https://github.com/rgl-epfl/drtvam/issues/new), we are happy to help
 - **Changes:** [release notes](https://github.com/rgl-epfl/drtvam/blob/main/docs/src/release_notes.rst)
-- **License:** free for academic use, non-commercial only, see [LICENSE](https://github.com/rgl-epfl/drtvam/blob/main/LICENSE)
+
+## License
+
+**Dr.TVAM is strictly for academic, non-commercial use.** It is free for this purpose, any commercial use is not allowed.
+Publications have to contain the sentence "This work is built on Dr.TVAM", and it must not be distributed to others without a written permission of EPFL. See the [LICENSE](https://github.com/rgl-epfl/drtvam/blob/main/LICENSE) for the full terms.
 
 ## Publications
 
