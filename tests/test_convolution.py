@@ -95,10 +95,69 @@ def test_convolution_against_scipy_fft(variant):
     result_fft_np = fft_convolve_3d(vol_np, kernel_3d)
 
     vol_drjit = mi.TensorXf(vol_np)
-    drjit_conv = make_drjit_conv(dz, dy, dx, D, delta_t, filter_radius, filter_radius, filter_radius)
+    drjit_conv = make_drjit_conv(dz, dy, dx, D, delta_t, filter_radius, filter_radius, filter_radius, boundary='zero')
     result_drjit = drjit_conv(vol_drjit)
     result_drjit_np = result_drjit.numpy().reshape(resz, resy, resx)
 
     assert np.allclose(result_drjit_np, result_fft_np, atol=1e-6), "Convolution result does not match expected result from scipy fft!"
 
 
+@pytest.mark.parametrize("variant", ["cuda_ad_mono", "llvm_ad_mono"])
+# The last axis is much smaller than the kernel
+@pytest.mark.parametrize("shape", [(40, 30, 20), (40, 30, 3)])
+def test_closed_boundary(variant, shape):
+    """Nothing passes the edges, like the exact solution of the diffusion equation in a box of glass"""
+    mi.set_variant(variant)
+    spacing, D, dt = 0.02, 9.6e-4, 1.
+    radius = int(np.sqrt(6 * D * dt) / spacing * 3)
+    conv = make_drjit_conv(spacing, spacing, spacing, D, dt, radius, radius, radius)
+
+    uniform = conv(dr.ones(mi.TensorXf, (*shape, 1))).numpy()
+    assert np.allclose(uniform, 1, atol=1e-5)
+
+    volume = np.random.default_rng(0).random(shape)
+    volume[:, :, 0] += 3
+    expected = volume
+    for axis, n in enumerate(shape):
+        # Cosines are the solutions without any flux at the edges
+        k = np.arange(n)
+        cosines = np.cos(np.pi * k[:, None] * (np.arange(n) + 0.5) / n)
+        cosines /= np.linalg.norm(cosines, axis=1, keepdims=True)
+        matrix = cosines.T @ np.diag(np.exp(-D * dt * (np.pi * k / (n * spacing))**2)) @ cosines
+        expected = np.moveaxis(np.tensordot(matrix, expected, axes=(1, axis)), 0, axis)
+    result = conv(mi.TensorXf(volume[..., None].astype(np.float32))).numpy().squeeze()
+    assert np.isclose(result.sum(), volume.sum(), rtol=1e-5)
+    assert np.allclose(result, expected, atol=2e-3)
+
+
+@pytest.mark.parametrize("variant", ["cuda_ad_mono", "llvm_ad_mono"])
+@pytest.mark.parametrize("boundary", ["zero", "reflect"])
+@pytest.mark.parametrize("size", [3, 20])
+def test_convolution_gradient(variant, boundary, size):
+    """The custom derivatives agree with the ones of Dr.Jit"""
+    mi.set_variant(variant)
+    spacing, D, dt, radius = 0.02, 9.6e-4, 1., 11
+    rng = np.random.default_rng(0)
+    volume, weight = [mi.TensorXf(rng.random((12, 8, size, 1)).astype(np.float32)) for _ in range(2)]
+    conv = make_drjit_conv(spacing, spacing, spacing, D, dt, radius, radius, radius, boundary=boundary)
+
+    kernel = np.exp(-(np.arange(-radius, radius + 1) * spacing)**2 / (4 * D * dt))
+    kernel = [float(k) for k in kernel / kernel.sum()]
+
+    def reference(r):
+        for axis in range(3):
+            r = dr.convolve(r, kernel, axis=axis, boundary=boundary)
+        return r
+
+    results = []
+    for f in (conv, reference):
+        x = mi.TensorXf(volume)
+        dr.enable_grad(x)
+        y = f(x)
+        dr.backward(dr.sum(dr.square(y) * weight, axis=None))
+        z = mi.TensorXf(volume)
+        dr.enable_grad(z)
+        dr.set_grad(z, weight)
+        results.append([dr.detach(y).numpy(), x.grad.numpy(), dr.forward_to(f(z)).numpy()])
+    for a, b in zip(*results):
+        assert np.allclose(a, b, atol=1e-5)

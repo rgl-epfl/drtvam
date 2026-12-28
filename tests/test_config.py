@@ -9,7 +9,7 @@ import pytest
 import drtvam
 import mitsuba as mi
 import drjit as dr
-from drtvam.checks import check_memory
+from drtvam.checks import check_config, check_memory
 from drtvam.config import PROJECTOR_DEFAULTS, complete_config
 from drtvam.loss import ThresholdedLoss
 from drtvam.optimize import fast_mode_reasons, load_scene, optimize
@@ -117,14 +117,40 @@ def test_partial_sensor(sensor, expected_shape, expected_size):
         assert result['type'] == 'dda' and result['film']['type'] == 'vfilm'
 
 
-def test_sensor_diffusion():
-    """There is no inhibitor outside of the sensor, so it must not be too close to the target"""
-    model = {'type': 'inhibitor_diffusion', 'diffusion_coefficient': 1e-3, 'number_time_steps': 5}
-    config = MINIMAL | {'physical_model': model, 'print_time': 20}
+DIFFUSION = {'physical_model': {'type': 'inhibitor_diffusion', 'diffusion_coefficient': 1e-3, 'number_time_steps': 5}, 'print_time': 20}
+
+
+def test_sensor_diffusion(capsys):
+    """The surrounding resin supplies new inhibitor, so it has to be a part of the sensor"""
     # 3 * sqrt(2 * 1e-3 * 20) = 0.6
-    assert shape(complete_config(config)['sensor']) == (28 * 2, 28 * 2, 16 * 2)
+    config = complete_config(MINIMAL | DIFFUSION)
+    assert shape(config['sensor']) == (28 * 2, 28 * 2, 16 * 2)
+    assert "up to 0.6 around the target" in capsys.readouterr().out
     # It is still 10 % if the diffusion is slow
-    assert shape(complete_config(config | {'print_time': 1e-3})['sensor']) == (36, 36, 10)
+    assert shape(complete_config(MINIMAL | DIFFUSION | {'print_time': 1e-3})['sensor']) == (36, 36, 10)
+    # There is no resin outside of the vial
+    square = {'vial': {'type': 'square', 'w_int': 2, 'w_ext': 3, 'medium': MEDIUM}}
+    assert shape(complete_config(MINIMAL | DIFFUSION | square)['sensor']) == (40, 40, 32)
+
+
+@pytest.mark.parametrize("changes, expected", [
+    ({}, None),
+    ({'sensor': {'scalex': 2.8, 'scaley': 2.8, 'scalez': 1.6}}, None),
+    ({'sensor': {'scalex': 1.8, 'scaley': 2.8, 'scalez': 0.5}}, "too small in x and z"),
+    ({'sensor': {'scalex': 1.8, 'scaley': 2.8, 'scalez': 0.5}, 'print_time': 0.01}, None),
+    ({'sensor': {'scalex': 1.8, 'scaley': 2.8, 'scalez': 0.5}, 'physical_model': {'type': 'inhibitor'}}, None),
+    # The sensor ends at the wall
+    ({'vial': {'type': 'square', 'w_int': 2, 'w_ext': 3, 'medium': MEDIUM}}, None),
+    ({'vial': {'type': 'square', 'w_int': 2, 'w_ext': 3, 'medium': MEDIUM}, 'sensor': {'scalex': 2, 'scaley': 1.8, 'scalez': 1.6}},
+     "too small in y"),
+])
+def test_diffusion_warning(changes, expected):
+    config = complete_config(MINIMAL | DIFFUSION | changes)
+    messages = check_config(config, mi.load_dict(load_scene(config)))
+    if expected is None:
+        assert messages == []
+    else:
+        assert len(messages) == 1 and expected in messages[0]
 
 
 def test_surface_aware_sensor():

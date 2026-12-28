@@ -53,6 +53,9 @@ A warning never stops the optimization. If you know what you do, you can ignore 
     * - :ref:`Vial <mistake_vial>`
       - The vial is not ``index_matched``, and occlusions are not in the way
       - Please check
+    * - :ref:`Oxygen diffusion <oxygen_sensor>`
+      - Only with ``inhibitor_diffusion``: there is enough resin around the target
+      - Always correct
     * - :ref:`Memory <mistake_memory>`
       - The optimization fits on the GPU
       - Please check
@@ -78,6 +81,8 @@ What does the message mean?
       - :ref:`Use an even number of rows and slices <mistake_voxels>`
     * - ``The target is larger than the sensor in ...``
       - :ref:`Remove the sensor, or make it larger <mistake_target>`
+    * - ``The sensor is too small in ... for the diffusion of the inhibitor ...``
+      - :ref:`Remove the sensor, or make it larger <oxygen_sensor>`
     * - ``The target is not completely within the resin of the vial.``
       - :ref:`Use a smaller target, or move it <mistake_target>`
     * - ``The target has a radius of ... Due to refraction, the light does not reach the outer part ...``

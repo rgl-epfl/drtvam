@@ -349,7 +349,7 @@ Sensor
 The volume in which the dose is calculated, in the section ``sensor``. Everything is optional. By default,
 
 - the voxels are as large as the pixels,
-- the volume is 10% larger than the target in each direction (more for ``inhibitor_diffusion``, see :ref:`oxygen_diffusion`),
+- the volume is 10% larger than the target in each direction (more for ``inhibitor_diffusion``, see :ref:`oxygen_sensor`),
 - the number of voxels is even, and the center is always on the axis of rotation. Hence, the volume is larger if you move the target with ``box_center_*``.
 
 The size is printed at the start:

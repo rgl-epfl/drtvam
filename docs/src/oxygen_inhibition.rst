@@ -169,14 +169,46 @@ The print is divided into :math:`N` = ``number_time_steps`` steps with the durat
 
    The patterns are only correct for this ``print_time``. If your print takes much longer, change it and optimize again.
 
-**Size of the sensor:** in the simulation, there is no inhibitor outside of the sensor. So it diffuses out of the box, and the voxels close to the edges polymerize too early.
-The automatic sensor considers this: the distance between the target and each side is at least :math:`3 \sqrt{2 D t}`, where :math:`t` is the ``print_time``. This is 0.4 mm
-for 10 s, and 0.7 mm for 30 s. If you specify the sensor, make it at least as large.
+.. _oxygen_sensor:
 
-For example, the benchy with a ``print_time`` of 30 s and the default thresholds has an IoU of 0.91 with the automatic sensor, but only 0.70 if the sensor is 10% larger than
-the target.
+Size of the sensor
+~~~~~~~~~~~~~~~~~~
+**Do not specify the** ``sensor`` **if possible.** The resin around the target supplies new inhibitor during the print, so it has to be a part of the simulation. The automatic
+sensor considers this. It is larger than usual, and prints for example:
 
-**Thresholds:** the defaults of the loss are often too strict, because the inhibitor flows from the outside into the object. A higher ``tp`` and ``top``, and a smaller
+.. code-block:: none
+
+    Automatic size of 'sensor': 146 x 202 x 242 voxels, 2.92 x 4.04 x 4.84
+      This is larger than without diffusion, because the inhibitor of the resin up to 0.42 around the target can diffuse into it during the print.
+
+If you specify the sensor, leave a distance of :math:`3 \sqrt{2 D t}` between the target and each edge, where :math:`t` is the ``print_time``:
+
+.. list-table::
+    :widths: 40 15 15 15 15
+    :header-rows: 1
+
+    * - ``print_time``
+      - 10 s
+      - 30 s
+      - 60 s
+      - 120 s
+    * - Distance for oxygen in a water-based resin
+      - 0.42 mm
+      - 0.72 mm
+      - 1.0 mm
+      - 1.4 mm
+
+It can be smaller if the sensor ends at the wall of the vial. Otherwise, there is a warning.
+
+**What happens at the edges?** Nothing diffuses through the edges of the sensor, as if they were made of glass (the boundary is reflecting). This is exact if the sensor ends at
+the flat wall of a cuvette. If the resin continues, it is only an approximation, and the inhibitor from outside is missing. For example, the patterns for the benchy with a
+``print_time`` of 30 s and the default thresholds have an IoU of 0.92 with the automatic sensor, and 0.90 with a sensor which is only 10% larger than the target.
+
+.. _oxygen_diffusion_thresholds:
+
+Thresholds with diffusion
+~~~~~~~~~~~~~~~~~~~~~~~~~
+The defaults of the loss are often too strict, because the inhibitor flows from the outside into the object. A higher ``tp`` and ``top``, and a smaller
 ``tinhibitor`` help. The configuration above:
 
 .. list-table::
@@ -190,15 +222,15 @@ the target.
     * - 0.1
       - 0.2
       - 0.2
-      - 0.936
+      - 0.953
     * - 0.4
       - 0.62
       - 0.2
-      - 0.964
+      - 0.972
     * - 0.4
       - 0.8
       - 0
-      - **0.996**
+      - **0.998**
 
 The diffusion needs more time. For this example, the optimization takes about 8 s instead of 4 s on an RTX 3060.
 
@@ -231,16 +263,16 @@ To check it, simulate the final patterns again with more steps (see :ref:`oxygen
       - 20
       - 100
     * - IoU
-      - 0.895
-      - 0.971
+      - 0.918
+      - 0.979
+      - 0.994
+      - 0.998
+      - 0.998
       - 0.991
-      - 0.996
-      - 0.996
-      - 0.989
     * - Error of the polymerization in the object (RMS, compared to 100 steps)
-      - 0.37
-      - 0.20
-      - 0.09
+      - 0.35
+      - 0.18
+      - 0.08
       - 0.05
       - 0.03
       - 0
@@ -313,7 +345,7 @@ After one hour, the oxygen is 1.01 at the bottom of the sensor and 1.92 at the t
 
     drtvam pandoro.json -Doutput=real_oxygen
 
-It takes about 25 s on an RTX 3060, and the IoU is 0.99. The mesh is in the folder ``TVAM_config_files`` of the
+It takes about 18 s on an RTX 3060, and the IoU is 0.99. The mesh is in the folder ``TVAM_config_files`` of the
 `repository <https://github.com/EPFL-LAPD/The-Pandoro-Effect-in-Tomographic-Volumetric-Additive-Manufacturing>`_.
 
 Compared to the configuration of the paper, there are only 400 x 400 pixels, which is enough for this vial, and ``weight_sparsity`` is not used because it is deprecated.
@@ -394,7 +426,8 @@ Limits of the model
 - The light consumes all of the inhibitor in a voxel before the polymerization starts.
 - Only the inhibitor diffuses. The polymerized parts do not slow it down.
 - The dose is distributed equally over the time of the print. The order of the angles is not considered.
-- No new oxygen enters from the air during the print. The walls of the vial do not stop the diffusion.
+- Nothing diffuses through the edges of the sensor, so no new oxygen enters from the air during the print.
+- The walls of the vial only stop the diffusion if the sensor ends there. Voxels outside of a round vial are treated like resin.
 
 Reproduce the paper
 -------------------

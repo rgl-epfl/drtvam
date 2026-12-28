@@ -582,7 +582,7 @@ def main():
             tmp[key[-1]] = value
 
     # Add the directory of the configuration file to the file resolver for relative paths
-    mi.Thread.thread().file_resolver().append(os.path.dirname(os.path.abspath(args.config)))
+    mi.file_resolver().append(os.path.dirname(os.path.abspath(args.config)))
 
     if 'output' not in config:
         config['output'] = os.path.dirname(os.path.abspath(args.config))

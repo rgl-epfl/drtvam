@@ -48,6 +48,8 @@ Dr. TVAM 0.10.0
 - Add a fast mode which is around 10x faster for collimated projectors and vials without scattering. It is used automatically if the setup is compatible, and if the configuration does not ask for something else (e.g. ``spp`` > 1). ``"fast_mode": false`` disables it, and with ``true`` there is an error if it cannot be used. See :ref:`fast_mode`.
 - The documentation is reorganized. New are a :ref:`reference of all options <basic_usage>`, :ref:`recipes <config_recipes>`, and a guide for :ref:`oxygen inhibition <oxygen_inhibition>`. All :ref:`publications <references>` are linked with their repositories.
 - The documentation contains the :ref:`license <license>`: Dr.TVAM is strictly for academic, non-commercial use.
+- Fix the inhibitor which leaked out of the sensor with ``inhibitor_diffusion``. Voxels close to the edges polymerized much too early. Now nothing diffuses through the edges, as if they were made of glass. The automatic sensor is larger with diffusion, and there is a warning if a specified sensor is too small. See :ref:`oxygen_sensor` and `[#85] <https://github.com/rgl-epfl/drtvam/pull/85>`_.
+- Fix a crash of the command line tool with Mitsuba 3.10, which does not have ``Thread.file_resolver`` any more.
 - Warn if an optimization probably needs more than 8 GB of memory.
 - Fix a crash at the end of an optimization, if the ``fov`` of a ``lens`` projector is specified instead of ``pixel_size``.
 - ``pixel_size`` can also be an integer, and ``-Dsection.key=value`` also works if the section is not in the configuration file.

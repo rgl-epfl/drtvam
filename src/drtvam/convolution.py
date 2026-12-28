@@ -2,7 +2,15 @@ import drjit as dr
 import mitsuba as mi
 
 def make_drjit_conv(spacingz, spacingy, spacingx, diffusion_D, delta_t,
-                    radiusz=10, radiusy=10, radiusx=10):
+                    radiusz=10, radiusy=10, radiusx=10, boundary='reflect'):
+    """
+    Diffusion for the time `delta_t`, as a convolution with a Gaussian.
+
+    With the default boundary 'reflect', nothing passes the edges of the volume. This is exact if there is a flat wall of glass, and a good
+    approximation if the resin continues. With 'zero', the volume is surrounded by resin without any inhibitor.
+    """
+    if boundary not in ('zero', 'reflect'):
+        raise ValueError(f"Unknown boundary: '{boundary}'. It has to be 'zero' or 'reflect'.")
 
     def make_filter(spacing: float, radius: int):
         indices = dr.arange(mi.Float, -radius, radius + 1)
@@ -24,13 +32,30 @@ def make_drjit_conv(spacingz, spacingy, spacingx, diffusion_D, delta_t,
     filter_y = make_filter(spacingy, radiusy)
     filter_x = make_filter(spacingx, radiusx)
 
+    def filter_volume(r):
+        r = dr.convolve(r, filter=filter_z, filter_radius=radiusz, axis=0, boundary=boundary)
+        r = dr.convolve(r, filter=filter_y, filter_radius=radiusy, axis=1, boundary=boundary)
+        r = dr.convolve(r, filter=filter_x, filter_radius=radiusx, axis=2, boundary=boundary)
+        return r
+
+    class Diffusion(dr.CustomOp):
+        """
+        The kernel is symmetric, so the convolution is a symmetric matrix for the boundaries 'zero' and 'reflect', and hence its own adjoint.
+        This is 4x faster than the adjoint of `dr.convolve` for 'reflect', which needs atomic additions.
+        """
+        def eval(self, r):
+            return filter_volume(r)
+
+        def forward(self):
+            self.set_grad_out(filter_volume(self.grad_in('r')))
+
+        def backward(self):
+            self.set_grad_in('r', filter_volume(self.grad_out()))
+
     # this function is called from within the physical model
     # volumes are stored as (z, y, x, channels)
     def conv(r):
-        r = dr.convolve(r, filter=filter_z, filter_radius=radiusz, axis=0)
-        r = dr.convolve(r, filter=filter_y, filter_radius=radiusy, axis=1)
-        r = dr.convolve(r, filter=filter_x, filter_radius=radiusx, axis=2)
-        return r
+        return dr.custom(Diffusion, r)
 
     return conv
 

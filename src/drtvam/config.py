@@ -168,12 +168,25 @@ def pixel_size(projector):
                      "cannot be chosen automatically.")
 
 
-def _diffusion_length(config):
-    """The simulation has no inhibitor outside of the sensor, so the surface of the target has to be far away from the edges"""
+def diffusion_distance(config):
+    """Distance which the inhibitor can diffuse during the print (three standard deviations), or 0 without diffusion"""
     model = config.get('physical_model', {})
     if model.get('type') != 'inhibitor_diffusion':
         return 0.
-    return np.sqrt(2 * model['diffusion_coefficient'] * config['print_time'])
+    return 3 * np.sqrt(2 * model['diffusion_coefficient'] * config['print_time'])
+
+
+def _interior(vial):
+    """Half of the size of the interior of the vial. It is infinite if it is unknown."""
+    if vial['type'] == 'custom':
+        box = mi.load_dict({'type': 'ply', 'filename': vial['filename_vial_inner']}).bbox()
+        return np.maximum(np.abs(np.array(box.min)), np.abs(np.array(box.max)))
+    if vial['type'] == 'square':
+        width = vial['w_int'] / 2
+    else:
+        key = {'index_matched': 'r', 'cylindrical': 'r_int', 'double_cylindrical': 'r_int_outer'}.get(vial['type'])
+        width = vial.get(key, np.inf)
+    return np.array([width, width, np.inf])
 
 
 def _complete_sensor(name, config):
@@ -198,7 +211,9 @@ def _complete_sensor(name, config):
                     _, bbox, _ = target_transform(config['target'])
                     # The center of the sensor is always on the axis of rotation
                     half = np.maximum(np.abs(np.array(bbox.min)), np.abs(np.array(bbox.max)))
-                    half = np.maximum(SENSOR_MARGIN * half, half + 3 * _diffusion_length(config))
+                    distance = diffusion_distance(config)
+                    # The surrounding resin supplies new inhibitor. This is not possible outside of the vial
+                    half = np.maximum(SENSOR_MARGIN * half, np.minimum(half + distance, _interior(config['vial'])))
                 # Always an even number. Rounding errors should not add voxels
                 film[res] = 2 * max(1, int(np.ceil(half[i] / pixel - 1e-3)))
         if scale not in sensor:
@@ -207,4 +222,7 @@ def _complete_sensor(name, config):
 
     print(f"Automatic size of '{name}': {' x '.join(str(film[res]) for _, res in axes)} voxels, "
           f"{' x '.join(f'{sensor[scale]:.4g}' for scale, _ in axes)}")
+    if half is not None and distance > 0:
+        print(f"  This is larger than without diffusion, because the inhibitor of the resin up to {distance:.2g} around the target can diffuse into it "
+              "during the print.")
     return sensor
