@@ -46,5 +46,6 @@
         "tu": 0.97
     },
     "progressive": true,
-    "n_steps": 35
+    "n_steps": 35,
+    "spp_ref": 16
 }

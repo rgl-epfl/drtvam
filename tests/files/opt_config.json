@@ -1,0 +1,55 @@
+{
+    "vial": {
+        "type": "custom",
+        "filename_vial_outer": "tests/files/cuvette_outer.ply",
+        "filename_vial_inner": "tests/files/cuvette_inner.ply",
+        "ior": 1.4702,
+        "medium": {
+            "ior": 1.33,
+            "phase": {
+                "type": "rayleigh"
+            },
+            "extinction": 0.06,
+            "albedo": 0.0
+        }
+    },
+    "projector": {
+        "type": "telecentric",
+        "n_patterns": 200,
+        "resx": 200,
+        "resy": 20,
+        "pixel_size": 0.05,
+        "motion": "circular",
+        "distance": 20,
+        "focus_distance": 20,
+        "aperture_radius": 0.01
+    },
+    "sensor": {
+        "type": "dda",
+        "scalex": 5,
+        "scaley": 5,
+        "scalez": 1.25,
+        "film": {
+            "type": "vfilm",
+            "resx": 100,
+            "resy": 100,
+            "resz": 50
+        }
+    },
+    "target": {
+        "filename": "tests/files/box_hole.ply",
+        "size": 4.0
+    },
+    "loss": {
+        "type": "threshold",
+        "tl": 0.9,
+        "tu": 0.97
+    },
+    "progressive": true,
+    "n_steps": 35,
+    "output": "/home/felix/Documents/code/drtvam_fast/tests/files",
+    "optimizer": {
+        "type": "lbfgs",
+        "wolfe": true
+    }
+}

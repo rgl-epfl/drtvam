@@ -2,6 +2,7 @@ import numpy as np
 import drjit as dr
 import mitsuba as mi
 
+from drtvam.config import diffusion_distance
 from drtvam.utils import mesh_positions_key
 
 
@@ -21,6 +22,8 @@ def check_config(config, scene):
     messages = _check_voxels(config, sensor, projector) if known else []
     if known and vertices is not None and len(vertices) > 0:
         messages += _check_target(config['vial'], shapes, sensor, projector, vertices)
+    if vertices is not None and len(vertices) > 0:
+        messages += _check_diffusion(config, shapes, sensor, vertices)
     messages += _check_sampling(config)
 
     if config['vial'].get('occlusions'):
@@ -103,6 +106,23 @@ stripes. The final dose and the IoU do NOT show this problem, because they are c
 Please use the same size for both, or voxels which are 2, 3, ... times larger."""
 
 
+def check_memory(n_pixels, n_voxels, optimizer=None, limit=8.):
+    """
+    Returns a message if the optimization needs a lot of memory (in GB), otherwise `None`.
+
+    `n_pixels` is the number of active pixels of all patterns. This is only a rough estimate.
+    """
+    optimizer = optimizer or {}
+    # The history of L-BFGS consists of two copies of the patterns for each step
+    history = 2 * optimizer.get('m', 5) if 'lbfgs' in optimizer.get('type', 'linear_lbfgs') else 2
+    memory = 4e-9 * (n_pixels * (history + 6) + n_voxels * 6)
+    if memory <= limit:
+        return None
+    return (f"The optimization needs roughly {memory:.0f} GB of memory, for {n_pixels / 1e6:.0f} million active pixels and "
+            f"{n_voxels / 1e6:.0f} million voxels. If this is too much, use 'filter_radon' = true, fewer patterns, a smaller 'm' of the "
+            "optimizer, or larger pixels and voxels.")
+
+
 def _check_voxels(config, sensor, projector):
     messages = []
     voxel, text = _to_numpy(sensor.voxel_size), _voxel_text(sensor)
@@ -173,6 +193,28 @@ def _check_target(vial, shapes, sensor, projector, vertices):
         cropped = np.any(_to_numpy(projector.crop) != _to_numpy(projector.res))
         messages.append(f"The projector is not {' and '.join(hidden)} enough to illuminate the whole target. Increase the number of "
                         f"pixels{', or change the crop' if cropped else ''}.")
+    return messages
+
+
+def _check_diffusion(config, shapes, sensor, vertices):
+    distance = diffusion_distance(config)
+    if distance == 0:
+        return []
+    interior = next((shape for shape in shapes.values() if shape.interior_medium() is not None), None)
+    messages = []
+    voxel = _to_numpy(sensor.voxel_size)
+    # Is there enough resin around the target? It is also fine if the sensor ends at the wall of the vial
+    required = [vertices.min(axis=0) - distance, vertices.max(axis=0) + distance]
+    if interior is not None:
+        box = interior.bbox()
+        required = [np.maximum(required[0], _to_numpy(box.min)), np.minimum(required[1], _to_numpy(box.max))]
+    small = (_to_numpy(sensor.bbox.min) > required[0] + voxel) | (_to_numpy(sensor.bbox.max) < required[1] - voxel)
+    if small.any():
+        axes = ' and '.join(axis for axis, value in zip('xyz', small) if value)
+        messages.append(f"The sensor is too small in {axes} for the diffusion of the inhibitor. It diffuses up to {distance:.2g} during the print, "
+                        "but the resin outside of the sensor is not simulated: nothing diffuses through its edges, as if they were made of "
+                        f"glass. Leave a distance of {distance:.2g} between the target and the edges, or remove the 'sensor' to choose it "
+                        "automatically.")
     return messages
 
 

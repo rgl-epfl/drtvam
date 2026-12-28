@@ -9,7 +9,62 @@ Dr. TVAM 0.10.0
 ---------------
 *Unreleased*
 
-- Add a fast mode which is around 10x faster for collimated projectors and vials without scattering. It has to be enabled with the new option ``"fast_mode": true``. See :ref:`fast_mode`.
+- **Short configuration files:** only the values of your object, resin, vial and projector are required, everything else has a default. See :ref:`basic_usage`.
+
+  - The ``sensor`` can be omitted. Then, the voxels are as large as the pixels, and the volume is 10% larger than the target. If only the size or the resolution is specified, the other one is calculated.
+  - If a required value is missing, the error lists all of them.
+  - ``opt_config.json`` in the output directory contains the defaults, too.
+
+- **Breaking change**: some defaults are different. Configurations which specify these options are not affected.
+
+  .. list-table::
+      :header-rows: 1
+
+      * - Option
+        - Before
+        - Now
+      * - ``fast_mode``
+        - (new)
+        - automatic, see below. So without ``spp``, ``spp_ref`` and ``spp_grad`` there is one ray per pixel, instead of 4 (16 for the final dose)
+      * - ``spp_ref`` without the fast mode
+        - 16
+        - 2 * ``spp``
+      * - ``n_steps``
+        - 40
+        - 25
+      * - ``projector.n_patterns``
+        - 1000
+        - 400
+      * - ``projector.resx``, ``projector.resy``
+        - 256
+        - 400
+      * - ``loss.tl`` of the thresholded loss
+        - 0.9
+        - 0.8
+      * - ``loss.type`` with a ``physical_model``
+        - ``threshold``, which was an error
+        - ``threshold_inhibitor``
+      * - ``max_depth`` for a ``double_cylindrical`` vial
+        - 6, which was too small for the resin behind the inner vial
+        - 8
+      * - ``target.size``
+        - 1
+        - required
+
+- Add a fast mode which is around 10x faster for collimated projectors and vials without scattering. It is used automatically if the setup is compatible, and if the configuration does not ask for something else (e.g. ``spp`` > 1). ``"fast_mode": false`` disables it, and with ``true`` there is an error if it cannot be used. See :ref:`fast_mode`.
+- The documentation is reorganized. New are a :ref:`reference of all options <basic_usage>` with figures of all vials and projectors, :ref:`recipes <config_recipes>`, and a guide for :ref:`oxygen inhibition <oxygen_inhibition>`. All :ref:`publications <references>` are linked with their repositories.
+- The documentation contains the :ref:`license <license>`: Dr.TVAM is strictly for academic, non-commercial use.
+- Fix the inhibitor which leaked out of the sensor with ``inhibitor_diffusion``. Voxels close to the edges polymerized much too early. Now nothing diffuses through the edges, as if they were made of glass. The automatic sensor is larger with diffusion, and there is a warning if a specified sensor is too small. See :ref:`oxygen_sensor` and `[#85] <https://github.com/rgl-epfl/drtvam/pull/85>`_.
+- Fix a crash of the command line tool with Mitsuba 3.10, which does not have ``Thread.file_resolver`` any more.
+- Update the two Python notebooks. They did not work any more with the current version, and are tested now.
+- Two efficiencies: the pattern efficiency :math:`\rho` only considers the pixels which see the object, and the total efficiency :math:`\eta` all pixels of the DMD. **Before, the total efficiency was called pattern efficiency.** ``efficiency`` in ``output_metrics.json`` is still the total efficiency. See :ref:`efficiency`.
+- ``filter_corner.dist`` is half of ``w_ext`` by default for square vials.
+- The documentation explains ``spp``, ``spp_grad`` and ``spp_ref``. Usually, only ``spp`` is needed, see :ref:`config_spp`.
+- ``filter_radon`` is much faster with the fast mode, needs less memory, and prints how many pixels are active. The pixels are determined from the voxels of the target instead of its mesh.
+- Warn about options which do not exist, and suggest the right name. Before, most typing errors were ignored without a message.
+- Warn if an optimization probably needs more than 8 GB of memory.
+- Fix a crash at the end of an optimization, if the ``fov`` of a ``lens`` projector is specified instead of ``pixel_size``.
+- ``pixel_size`` can also be an integer, and ``-Dsection.key=value`` also works if the section is not in the configuration file.
 - Support Mitsuba 3.10. Before, the optimization failed because ``vertex_positions`` of a mesh has been renamed to ``positions``.
 - Since Mitsuba 3.10, ``mi.render`` returns the content of the film. Hence, call ``integrator.render(scene, spp=...)`` directly for the ``radon`` and the ``corner`` integrator, because their result is not a volume.
 - Fix rays which got stuck in one row of voxels, if they enter the volume exactly on a grid line.

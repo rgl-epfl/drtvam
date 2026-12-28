@@ -3,7 +3,7 @@ mi.set_variant('cuda_ad_mono', 'cuda_ad_rgb')
 import drjit as dr
 import numpy as np
 import pytest
-from drtvam.utils import _power_of_ten, histogram, iou_loss, save_npz, save_vol
+from drtvam.utils import _power_of_ten, pattern_efficiencies, histogram, iou_loss, save_npz, save_vol
 
 def test_iou():
     target = mi.TensorXf([1,1,0,0], shape=(2,2))
@@ -70,3 +70,16 @@ def test_save_vol(shape, tmp_path):
     # The slices are arranged in a grid of 3 x 3
     image = image.reshape(18, 21, -1)
     assert np.array_equal(image[6:12, 7:14], vol.reshape(5, 6, 7, -1)[4]) and np.all(image[12:] == 0)
+
+
+def test_pattern_efficiencies():
+    patterns = np.zeros((2, 3, 4), dtype=np.float32)
+    # The brightest pixel is 4. The pixel 23 does not see the target
+    patterns.ravel()[[0, 1, 5, 23]] = [4, 2, 2, 1]
+    pattern, total = pattern_efficiencies(patterns, np.array([0, 1, 5, 6], dtype=np.uint32))
+    assert pattern == pytest.approx(8 / (4 * 4)) and total == pytest.approx(9 / (4 * 24))
+    # Both are the same, if all pixels see the target
+    pattern, total = pattern_efficiencies(patterns, np.arange(24))
+    assert pattern == pytest.approx(total)
+    assert pattern_efficiencies(patterns, np.array([], dtype=np.uint32))[0] == 0
+    assert pattern_efficiencies(0 * patterns, np.arange(24)) == (0, 0)

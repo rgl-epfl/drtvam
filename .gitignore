@@ -4,6 +4,8 @@ data/*
 *.npz
 *.npy
 *.png
+# The images of the documentation
+!docs/src/resources/**/*.png
 *.vol
 output*/
 .ipynb_checkpoints/
@@ -20,4 +22,5 @@ build/
 
 # Documentation build
 docs/build/
+docs/src/tuts/
 

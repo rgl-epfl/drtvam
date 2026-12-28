@@ -72,9 +72,9 @@ class TVAMProjector(mi.Emitter):
                 self.active_data = mi.Float(patterns.array)
                 self.active_pixels = dr.arange(mi.UInt32, n*h*w)
         else:
-            self.n_patterns = props.get('n_patterns', 1000)
-            resx = props.get('resx', 256)
-            resy = props.get('resy', 256)
+            self.n_patterns = props.get('n_patterns', 400)
+            resx = props.get('resx', 400)
+            resy = props.get('resy', 400)
             self.res = mi.ScalarVector2i(resx, resy)
 
             cropx = props.get('cropx', resx)
@@ -171,7 +171,7 @@ class CollimatedProjector(TVAMProjector):
         super().__init__(props)
 
         self.pixel_size = props['pixel_size']
-        if isinstance(self.pixel_size, float): # Should this go to subclasses ?
+        if isinstance(self.pixel_size, (int, float)): # Should this go to subclasses ?
             self.pixel_size = mi.Point2f(self.pixel_size)
         elif not isinstance(self.pixel_size, mi.Point2f):
             raise ValueError("[self.__class__.__name__] pixel_size must be a float or a Point2f")
@@ -207,7 +207,7 @@ class TelecentricProjector(TVAMProjector):
         self.focus_distance = props['focus_distance']
 
 
-        if isinstance(self.pixel_size, float): # Should this go to subclasses ?
+        if isinstance(self.pixel_size, (int, float)): # Should this go to subclasses ?
             self.pixel_size = mi.Point2f(self.pixel_size)
         elif not isinstance(self.pixel_size, mi.Point2f):
             raise ValueError("[self.__class__.__name__] pixel_size must be a float or a Point2f")

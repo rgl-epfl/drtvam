@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
+  "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" width="346.580454pt" height="211.104pt" viewBox="0 0 346.580454 211.104" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <metadata>
+  <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+   <cc:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <cc:Agent>
+      <dc:title>Matplotlib v3.11.2, https://matplotlib.org/</dc:title>
+     </cc:Agent>
+    </dc:creator>
+   </cc:Work>
+  </rdf:RDF>
+ </metadata>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="figure_1">
+  <g id="patch_1">
+   <path d="M 0 211.104
+L 346.580454 211.104
+L 346.580454 0
+L 0 0
+z
+" style="fill: #ffffff"/>
+  </g>
+  <g id="axes_1">
+   <g id="patch_2">
+    <path d="M 174.374069 188.138483
+C 196.27626 188.138483 217.284343 179.43665 232.771531 163.949462
+C 248.258719 148.462274 256.960552 127.454191 256.960552 105.552
+C 256.960552 83.649809 248.258719 62.641726 232.771531 47.154538
+C 217.284343 31.66735 196.27626 22.965517 174.374069 22.965517
+C 152.471878 22.965517 131.463795 31.66735 115.976607 47.154538
+C 100.489419 62.641726 91.787586 83.649809 91.787586 105.552
+C 91.787586 127.454191 100.489419 148.462274 115.976607 163.949462
+C 131.463795 179.43665 152.471878 188.138483 174.374069 188.138483
+z
+" clip-path="url(#pdac2d464b6)" style="fill: #8f9aa6; stroke: #1f2328; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_3">
+    <path d="M 174.374069 174.374069
+C 192.625895 174.374069 210.132631 167.122542 223.038621 154.216552
+C 235.944611 141.310562 243.196138 123.803826 243.196138 105.552
+C 243.196138 87.300174 235.944611 69.793438 223.038621 56.887448
+C 210.132631 43.981458 192.625895 36.729931 174.374069 36.729931
+C 156.122243 36.729931 138.615507 43.981458 125.709517 56.887448
+C 112.803527 69.793438 105.552 87.300174 105.552 105.552
+C 105.552 123.803826 112.803527 141.310562 125.709517 154.216552
+C 138.615507 167.122542 156.122243 174.374069 174.374069 174.374069
+z
+" clip-path="url(#pdac2d464b6)" style="fill: #cfe4fb; stroke: #1f2328; stroke-linejoin: miter"/>
+   </g>
+   <g id="line2d_1">
+    <defs>
+     <path id="m7ed8206fa4" d="M 0 1.75
+C 0.464105 1.75 0.909265 1.565609 1.237437 1.237437
+C 1.565609 0.909265 1.75 0.464105 1.75 0
+C 1.75 -0.464105 1.565609 -0.909265 1.237437 -1.237437
+C 0.909265 -1.565609 0.464105 -1.75 0 -1.75
+C -0.464105 -1.75 -0.909265 -1.565609 -1.237437 -1.237437
+C -1.565609 -0.909265 -1.75 -0.464105 -1.75 0
+C -1.75 0.464105 -1.565609 0.909265 -1.237437 1.237437
+C -0.909265 1.565609 -0.464105 1.75 0 1.75
+z
+" style="stroke: #5b6570"/>
+    </defs>
+    <g clip-path="url(#pdac2d464b6)">
+     <use xlink:href="#m7ed8206fa4" x="198.461793" y="143.404138" style="fill: #5b6570; stroke: #5b6570"/>
+    </g>
+   </g>
+   <g id="line2d_2">
+    <g clip-path="url(#pdac2d464b6)">
+     <use xlink:href="#m7ed8206fa4" x="228.055283" y="51.870786" style="fill: #5b6570; stroke: #5b6570"/>
+    </g>
+   </g>
+   <g id="patch_4">
+    <path d="M 174.374069 105.552
+Q 154.63671 77.364131 135.733013 50.366853
+" style="fill: none; stroke: #1f2328; stroke-width: 1.3; stroke-linecap: round"/>
+    <path d="M 136.389015 54.790614
+L 135.733013 50.366853
+L 139.665623 52.496309
+z
+" style="fill: #1f2328; stroke: #1f2328; stroke-width: 1.3; stroke-linecap: round"/>
+   </g>
+   <g id="text_1">
+    <text style="font-size: 10.5px; font-family: 'DejaVu Sans Mono', 'Bitstream Vera Sans Mono', 'Computer Modern Typewriter', 'Andale Mono', 'Nimbus Mono L', 'Courier New', 'Courier', 'Fixed', 'Terminal', 'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', monospace; text-anchor: middle; fill: #1f2328" x="137.723989" y="91.934495" transform="rotate(-0 137.723989 91.934495)">r_int</text>
+   </g>
+   <g id="patch_5">
+    <path d="M 174.374069 105.552
+Q 215.66731 105.552 255.507108 105.552
+" style="fill: none; stroke: #1f2328; stroke-width: 1.3; stroke-linecap: round"/>
+    <path d="M 251.507108 103.552
+L 255.507108 105.552
+L 251.507108 107.552
+z
+" style="fill: #1f2328; stroke: #1f2328; stroke-width: 1.3; stroke-linecap: round"/>
+   </g>
+   <g id="text_2">
+    <text style="font-size: 10.5px; font-family: 'DejaVu Sans Mono', 'Bitstream Vera Sans Mono', 'Computer Modern Typewriter', 'Andale Mono', 'Nimbus Mono L', 'Courier New', 'Courier', 'Fixed', 'Terminal', 'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', monospace; text-anchor: middle; fill: #1f2328" x="209.060392" y="100.020891" transform="rotate(-0 209.060392 100.020891)">r_ext</text>
+   </g>
+   <g id="patch_6">
+    <path d="M 273.71948 169.125243
+Q 236.090637 156.264691 198.461793 143.404138
+" style="fill: none; stroke: #5b6570; stroke-linecap: round"/>
+   </g>
+   <g id="text_3">
+    <text style="font-size: 10.5px; font-family: 'DejaVu Sans Mono', 'Bitstream Vera Sans Mono', 'Computer Modern Typewriter', 'Andale Mono', 'Nimbus Mono L', 'Courier New', 'Courier', 'Fixed', 'Terminal', 'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', monospace; fill: #1f2328" transform="translate(277.607172 177.68279)">medium.ior</text>
+    <text style="font-size: 10.5px; font-family: 'DejaVu Sans Mono', 'Bitstream Vera Sans Mono', 'Computer Modern Typewriter', 'Andale Mono', 'Nimbus Mono L', 'Courier New', 'Courier', 'Fixed', 'Terminal', 'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', monospace; fill: #1f2328" transform="translate(277.607172 190.285661)">(resin)</text>
+   </g>
+   <g id="patch_7">
+    <path d="M 275.474995 41.013627
+Q 251.765139 46.442206 228.055283 51.870786
+" style="fill: none; stroke: #5b6570; stroke-linecap: round"/>
+   </g>
+   <g id="text_4">
+    <text style="font-size: 10.5px; font-family: 'DejaVu Sans Mono', 'Bitstream Vera Sans Mono', 'Computer Modern Typewriter', 'Andale Mono', 'Nimbus Mono L', 'Courier New', 'Courier', 'Fixed', 'Terminal', 'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', monospace; text-anchor: start; fill: #1f2328" x="277.607172" y="36.044667" transform="rotate(-0 277.607172 36.044667)">ior (wall)</text>
+   </g>
+   <g id="text_5">
+    <text style="font-size: 10.5px; font-family: 'DejaVu Sans Mono', 'Bitstream Vera Sans Mono', 'Computer Modern Typewriter', 'Andale Mono', 'Nimbus Mono L', 'Courier New', 'Courier', 'Fixed', 'Terminal', 'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', monospace; fill: #1f2328" transform="translate(5.76 172.094508)">ior_surrounding</text>
+    <text style="font-size: 10.5px; font-family: 'DejaVu Sans Mono', 'Bitstream Vera Sans Mono', 'Computer Modern Typewriter', 'Andale Mono', 'Nimbus Mono L', 'Courier New', 'Courier', 'Fixed', 'Terminal', 'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', monospace; fill: #1f2328" transform="translate(5.76 184.697379)">(air or bath)</text>
+   </g>
+   <g id="line2d_3">
+    <defs>
+     <path id="m2c167b01a8" d="M 0 2.25
+C 0.596707 2.25 1.169055 2.012926 1.59099 1.59099
+C 2.012926 1.169055 2.25 0.596707 2.25 0
+C 2.25 -0.596707 2.012926 -1.169055 1.59099 -1.59099
+C 1.169055 -2.012926 0.596707 -2.25 0 -2.25
+C -0.596707 -2.25 -1.169055 -2.012926 -1.59099 -1.59099
+C -2.012926 -1.169055 -2.25 -0.596707 -2.25 0
+C -2.25 0.596707 -2.012926 1.169055 -1.59099 1.59099
+C -1.169055 2.012926 -0.596707 2.25 0 2.25
+z
+" style="stroke: #1f2328"/>
+    </defs>
+    <g clip-path="url(#pdac2d464b6)">
+     <use xlink:href="#m2c167b01a8" x="174.374069" y="105.552" style="fill: #1f2328; stroke: #1f2328"/>
+    </g>
+   </g>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="pdac2d464b6">
+   <rect x="74.582069" y="5.76" width="199.584" height="199.584"/>
+  </clipPath>
+ </defs>
+</svg>
