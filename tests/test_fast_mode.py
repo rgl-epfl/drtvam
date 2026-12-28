@@ -407,7 +407,7 @@ def test_forward_ad(variant):
     ({'film': {'surface_aware': True}}, "surface-aware"),
     ({'sensor': {'to_world': mi.ScalarTransform4f().scale(41.)}}, "higher than"),
     ({'vial': {'medium': MEDIUM | {'albedo': 0.5, 'phase': {'type': 'rayleigh'}}}}, "scattering"),
-    ({'vial': {'occlusions': [{'filename': 'tests/files/occlusion.ply'}]}}, "clear or index matched"),
+    ({'vial': {'occlusions': [{'filename': 'tests/files/occlusion.ply'}]}}, "has to be transparent"),
     # A tilted plate, see below
     ({'vial': {'occlusions': [{'filename': None, 'bsdf': {'type': 'null'}}]}}, "same for all z"),
 ])
