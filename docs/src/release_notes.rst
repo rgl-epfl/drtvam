@@ -7,8 +7,18 @@ strive to document breaking API changes in the release notes below.
 
 Dr. TVAM 0.10.0
 ---------------
-*November 13, 2026*
+*Unreleased*
 
+- Add a fast mode which is around 10x faster for collimated projectors and vials without scattering. It has to be enabled with the new option ``"fast_mode": true``. See :ref:`fast_mode`.
+- Support Mitsuba 3.10. Before, the optimization failed because ``vertex_positions`` of a mesh has been renamed to ``positions``.
+- Since Mitsuba 3.10, ``mi.render`` returns the content of the film. Hence, call ``integrator.render(scene, spp=...)`` directly for the ``radon`` and the ``corner`` integrator, because their result is not a volume.
+- Fix rays which got stuck in one row of voxels, if they enter the volume exactly on a grid line.
+- ``true`` and ``false`` can be used for overrides in the command line, for example ``-Dfast_mode=true``. Before, ``false`` was interpreted as a non-empty string and hence as true.
+- Reorganize the :doc:`performance tips <performance_tips>`.
+- Add tests which compare the simulation with analytic results and with an independent ray tracer.
+- Faster export: all files are written in parallel in the background, and the histogram is calculated on the GPU. The command still waits until all files are complete, and prints a message.
+- ``save_vol`` also works for volumes without an axis for the channels.
+- ``fast_mode`` distributes the light of a pixel to all slices which it overlaps. This avoids horizontal stripes if the pixels do not fit to the voxels. See :ref:`regular_sampling` and `[#18] <https://github.com/rgl-epfl/drtvam/issues/18>`_.
 - Add a new optional parameter ``projector.max_pattern_value`` to set an upper bound on the pattern intensity. It can help reduce sparsity and increase energy efficiency of the patterns. See `[#79] <https://github.com/rgl-epfl/drtvam/pull/79>`_.
 - The loss option ``weight_sparsity`` is deprecated and now raises a warning. Use ``projector.max_pattern_value`` instead. See `[#79] <https://github.com/rgl-epfl/drtvam/pull/79>`_.
 - Standard LBFGS optimizer is now available and a few related bugs are fixed. See `[#79] <https://github.com/rgl-epfl/drtvam/pull/79>`_.
@@ -67,7 +77,7 @@ Dr. TVAM 0.4.0
 *August 6, 2025*
 
 - Change the intensity normalization of lens projector `[#47] <https://github.com/rgl-epfl/drtvam/pull/47>`_. It uses now the same normalization as the telecentric and collimated projectors.
-- Introduce forward mode to just project patterns instead of optimizing `[#46] <https://github.com/rgl-epfl/drtvam/pull/46>`_. For example: ``drtvam new_conditions/config.json --forward_mode --patterns old_conditions/patterns.npz`
+- Introduce forward mode to just project patterns instead of optimizing `[#46] <https://github.com/rgl-epfl/drtvam/pull/46>`_. For example: ``drtvam new_conditions/config.json --forward_mode --patterns old_conditions/patterns.npz``
 
 Dr.TVAM 0.3.1
 -------------

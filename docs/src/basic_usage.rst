@@ -28,11 +28,11 @@ number of optimization steps and the output directory, we could run:
 
     drtvam path/to/config.json -Dn_steps=100 -Doutput=path/to/output
 
-This script will try to run on the GPU if possible, and fall back to the CPU if not. If you want to speficy a particular backend, you can use the ``--backend <backend>`` command-line option, where ``<backend>`` can either be ``llvm`` (CPU) or ``cuda`` (GPU). For example, to run on the CPU, you can use: 
+This script will try to run on the GPU if possible, and fall back to the CPU if not. If you want to specify a particular backend, you can use the ``--backend <backend>`` command-line option, where ``<backend>`` can either be ``cuda`` (NVIDIA GPU), ``metal`` (Apple Silicon GPU), or ``llvm`` (CPU). For example, to run on the CPU, you can use:
 
 .. code-block:: bash
 
-    drtvam path/to/config.json --backend llvm
+    drtvam --backend=llvm path/to/config.json
 
 Configuration syntax
 --------------------
@@ -167,6 +167,25 @@ Other entries are optional:
          computed, and then all projector pixels where it has value 0 will be
          disabled. This can significantly speed up the optimization for objects
          not covering the entire projection surface. Defaults to False.
+
+    *  - ``transmission_only``
+       - ``bool``
+       - If enabled, reflections at the interfaces of the vial are ignored.
+         Defaults to True.
+
+    *  - ``regular_sampling``
+       - ``bool``
+       - If enabled, a single light path starts from the center of each projector
+         pixel, and ``spp`` is ignored. Otherwise, the light paths start from
+         random positions within the pixels. Defaults to False.
+
+    *  - ``fast_mode``
+       - ``bool``
+       - If enabled, a much faster implementation for collimated projectors and
+         vials without scattering is used. It sets ``spp``, ``spp_ref`` and
+         ``spp_grad`` to 1, and enables ``regular_sampling`` and
+         ``transmission_only``. There is an error if the setup is not
+         compatible, see :ref:`fast_mode`. Defaults to False.
 
     *  - ``output``
        - ``str``

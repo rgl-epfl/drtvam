@@ -1,8 +1,9 @@
 import mitsuba as mi
 mi.set_variant('cuda_ad_mono', 'cuda_ad_rgb')
 import drjit as dr
+import numpy as np
 import pytest
-from drtvam.utils import iou_loss
+from drtvam.utils import _power_of_ten, histogram, iou_loss, save_npz, save_vol
 
 def test_iou():
     target = mi.TensorXf([1,1,0,0], shape=(2,2))
@@ -25,3 +26,47 @@ def test_iou():
     pred = mi.TensorXf([0.6, 0.6, 0.6,0], shape=(2,2))
     assert dr.all(iou_loss(pred, target, threshold=0.5) == 2/3)
 
+
+def test_save_npz(tmp_path):
+    array = np.random.default_rng(0).random((3, 4, 5), dtype=np.float32)
+    save_npz(tmp_path / 'test.npz', patterns=array, integers=(array * 255).astype(np.uint8))
+    file = np.load(tmp_path / 'test.npz')
+    assert file.files == ['patterns', 'integers']
+    assert file['patterns'].dtype == np.float32 and np.array_equal(file['patterns'], array)
+    assert file['integers'].dtype == np.uint8 and np.array_equal(file['integers'], (array * 255).astype(np.uint8))
+
+
+@pytest.mark.parametrize("variant", ['cuda_ad_mono', 'llvm_ad_mono'])
+def test_histogram(variant):
+    mi.set_variant(variant)
+    edges = np.linspace(0, 1.2, 200)
+    rng = np.random.default_rng(0)
+    edges32 = edges.astype(np.float32)
+    # Include values which are exactly at an edge, directly next to it, or outside of the range
+    values = np.concatenate([rng.normal(0.6, 0.4, 10_000).astype(np.float32), edges32, np.nextafter(edges32[1:], np.float32(-1)),
+                             np.nextafter(edges32, np.float32(2)), np.array([-1, -1e-30, 5, np.inf, -np.inf], dtype=np.float32)])
+    active = rng.random(len(values)) > 0.3
+    expected = np.histogram(values[active], edges)[0]
+    assert np.array_equal(histogram(mi.Float(values), edges, mi.Bool(active)), expected)
+    # Integers as edges have no rounding errors
+    edges = np.arange(5.)
+    values = np.array([0, 0.5, 1, 3, 4, 4, 4.5], dtype=np.float32)
+    assert np.array_equal(histogram(mi.Float(values), edges, dr.ones(mi.Bool, 7)), [2, 1, 0, 3])
+    assert np.array_equal(histogram(mi.Float(values), edges, dr.zeros(mi.Bool, 7)), [0, 0, 0, 0])
+
+
+def test_power_of_ten():
+    assert [_power_of_ten(10.**i, None) for i in (-1, 0, 5, 12)] == ["10⁻¹", "10⁰", "10⁵", "10¹²"]
+    assert _power_of_ten(20., None) == ""
+
+
+@pytest.mark.parametrize("shape", [(5, 6, 7), (5, 6, 7, 1), (5, 6, 7, 3)])
+def test_save_vol(shape, tmp_path):
+    vol = np.random.default_rng(0).random(shape, dtype=np.float32)
+    save_vol(mi.TensorXf(vol), str(tmp_path / 'tensor.exr'))
+    save_vol(vol, str(tmp_path / 'array.exr'))
+    image = np.array(mi.Bitmap(str(tmp_path / 'tensor.exr')))
+    assert np.array_equal(image, np.array(mi.Bitmap(str(tmp_path / 'array.exr'))))
+    # The slices are arranged in a grid of 3 x 3
+    image = image.reshape(18, 21, -1)
+    assert np.array_equal(image[6:12, 7:14], vol.reshape(5, 6, 7, -1)[4]) and np.all(image[12:] == 0)

@@ -34,7 +34,7 @@ class VolumetricFilm(mi.Film):
     def resolution(self):
         return self.res
 
-    def develop(self):
+    def develop(self, postprocess=False):
         return self.data
 
     def write(self, values, idx, active):

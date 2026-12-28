@@ -13,6 +13,9 @@ def integrator_variant_callback(old, new):
     from . import volume
     importlib.reload(volume)
 
+    from . import fast
+    importlib.reload(fast)
+
     from . import filter_corner
     importlib.reload(filter_corner)
 

@@ -1,8 +1,10 @@
 import mitsuba as mi
 import drjit as dr
 import os
+import zipfile
 import numpy as np
 import matplotlib.pyplot as plt
+from matplotlib.ticker import NullFormatter
 from tqdm import tqdm
 
 def iou_loss(pred, target, threshold=0.9):
@@ -93,13 +95,13 @@ def reshape_grid(array):
 
     rows = int(np.ceil(np.sqrt(n)))
     # Add padding to make the grid square
-    array_new = np.zeros((rows**2, h, w, c))
-    array_new[:n] = array
+    array_new = np.zeros((rows**2, h, w, c), dtype=np.float32)
+    array_new[:n] = array.reshape((n, h, w, c))
 
     return array_new.reshape((rows, rows, h, w, c)).swapaxes(1, 2).reshape((rows*h, rows*w, c))
 
 def save_img(img, path):
-    assert type(img) == mi.TensorXf
+    assert type(img) == mi.TensorXf or isinstance(img, np.ndarray)
     if len(img.shape) == 2:
         bmp = mi.Bitmap(img[..., None])
     elif len(img.shape) == 3:
@@ -108,16 +110,47 @@ def save_img(img, path):
         raise ValueError("Invalid image shape")
     bmp.write(path)
 
+def save_npz(path, **arrays):
+    """Same as `np.savez_compressed`, but with a fast compression. The file size is almost the same for patterns."""
+    with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED, compresslevel=1) as file:
+        for name, array in arrays.items():
+            with file.open(name + '.npy', 'w', force_zip64=True) as f:
+                np.lib.format.write_array(f, array, allow_pickle=False)
+
 def save_vol(vol, path):
     if isinstance(vol, mi.TensorXf):
         vol = vol.numpy()
     elif not isinstance(vol, np.ndarray):
         raise ValueError(f"Invalid volume type: '{type(vol)}'")
 
-    bmp = mi.Bitmap(mi.TensorXf(reshape_grid(vol)))
-    bmp.write(path)
+    mi.Bitmap(reshape_grid(vol)).write(path)
 
 
+def histogram(values, edges, active):
+    """
+    Same as `np.histogram(values[active], edges)[0]`, but calculated on the GPU if a GPU variant is used.
+    `values` and `active` are flat Dr.Jit arrays.
+    """
+    n = len(edges) - 1
+    # `edges` has double precision. Round it up to get the smallest value of each bin in single precision
+    lower = edges.astype(np.float32)
+    lower = np.where(lower < edges, np.nextafter(lower, np.float32(np.inf)), lower)
+    lower_dr = mi.Float(lower)
+    # The last bin includes its upper edge, so this one is rounded down
+    upper = lower[-1] if lower[-1] == edges[-1] else np.nextafter(lower[-1], np.float32(-np.inf))
+    active = active & (values >= float(lower[0])) & (values <= float(upper))
+    index = dr.binary_search(0, n, lambda i: dr.gather(mi.Float, lower_dr, i) <= values) - 1
+    counts = dr.zeros(mi.UInt32, n)
+    dr.scatter_add(counts, mi.UInt32(1), index, active)
+    return counts.numpy()
+
+
+def _power_of_ten(value, _):
+    """Label for a logarithmic axis, for example 10². It does not need the math text of matplotlib, which loads many fonts."""
+    exponent = np.log10(value)
+    if abs(exponent - round(exponent)) > 1e-6:
+        return ""
+    return "10" + str(round(exponent)).translate(str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹"))
 
 
 def save_histogram(vol, target, filename, efficiency, iou, thresholds, best_threshold, best_threshold_normalized, dose):
@@ -131,20 +164,21 @@ def save_histogram(vol, target, filename, efficiency, iou, thresholds, best_thre
 
     fig = plt.figure(figsize=(12, 7), dpi=300)  # Increased DPI for higher quality
 
-    obj_mask = target.numpy().flatten() > 0.
-    voxels_final = vol.numpy().flatten()
+    obj_mask = target.array > 0.
     bins = np.linspace(0, 1.2, 200)
 
-    plt.hist(voxels_final[obj_mask], bins=bins, label="Object", alpha=0.55, edgecolor='none')
-    plt.hist(voxels_final[~obj_mask], bins=bins, label="Empty", alpha=0.55, edgecolor='none')
+    # Faster than `plt.hist`
+    for mask, label in ((obj_mask, "Object"), (~obj_mask, "Empty")):
+        plt.stairs(histogram(vol.array, bins, mask), bins, fill=True, label=label, alpha=0.55)
 
     plt.xlim([0, 1.2])
 
-    plt.title(r"Pattern energy efficiency = {:.4f}, IoU = {:.4f} at threshold = {:.3f}".format(
-        efficiency, iou, thresholds[best_threshold]) + "\n" +
-        r"Target dose = {:.3f} $\mathrm{{m}}^{{-3}}$".format(dose), pad=20)
+    plt.title("Pattern energy efficiency = {:.4f}, IoU = {:.4f} at threshold = {:.3f}\nTarget dose = {:.3f} m⁻³".format(
+        efficiency, iou, thresholds[best_threshold], dose), pad=20)
 
     plt.yscale('log')
+    plt.gca().yaxis.set_major_formatter(_power_of_ten)
+    plt.gca().yaxis.set_minor_formatter(NullFormatter())
     plt.ylabel("# Voxels", labelpad=10)
     plt.xlabel("Received dose", labelpad=10)
     plt.legend(framealpha=0.9)
@@ -153,10 +187,15 @@ def save_histogram(vol, target, filename, efficiency, iou, thresholds, best_thre
 
     # Save as both PDF and PNG
     base_filename = filename.rsplit('.', 1)[0]
-    plt.savefig(f"{base_filename}.pdf", dpi=300, bbox_inches='tight', format='pdf')
-    plt.savefig(f"{base_filename}.png", dpi=300, bbox_inches='tight', facecolor='white', format='png')
+    plt.savefig(f"{base_filename}.pdf", dpi=300, format='pdf')
+    plt.savefig(f"{base_filename}.png", dpi=300, facecolor='white', format='png')
     plt.close(fig)
 
+
+def mesh_positions_key(params, prefix=''):
+    """The key of the vertex positions of a mesh. It has been renamed in Mitsuba 3.10."""
+    key = prefix + 'positions'
+    return key if key in params else prefix + 'vertex_positions'
 
 def discretize(scene, sensor=0):
     """
@@ -243,7 +282,7 @@ def get_mesh_transform(filename, print_size, size=None):
             rot_mat = mi.ScalarTransform4f(1.)
 
         # Find the enclosing circle of the object in the XY plane
-        v = params['vertex_positions'].numpy().reshape((-1, 3))
+        v = params[mesh_positions_key(params)].numpy().reshape((-1, 3))
         mask = (axis_max.numpy() != np.ones(3))
         v_2d = v[:, mask]
         import miniball
