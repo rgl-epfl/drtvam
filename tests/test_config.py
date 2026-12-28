@@ -58,7 +58,7 @@ def test_minimal():
     assert config['projector'] == PROJECTOR_DEFAULTS | {'pixel_size': 0.05, 'distance': 20.}
     assert config['sensor'] == {'type': 'dda', 'scalex': 1.8, 'scaley': 1.8, 'scalez': 0.5,
                                 'film': {'type': 'vfilm', 'resx': 36, 'resy': 36, 'resz': 10}}
-    assert (config['loss'], config['optimizer'], config['n_steps']) == ({'type': 'threshold'}, {'type': 'linear_lbfgs'}, 40)
+    assert (config['loss'], config['optimizer'], config['n_steps']) == ({'type': 'threshold'}, {'type': 'linear_lbfgs'}, 25)
     assert complete_config(MINIMAL | {'physical_model': {'type': 'inhibitor'}})['loss'] == {'type': 'threshold_inhibitor'}
     # Everything is specified now, and it can be saved
     assert complete_config(json.loads(json.dumps(config))) == config

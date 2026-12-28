@@ -207,6 +207,7 @@ For an absorption of 0.1 / mm and a scattering of 0.2 / mm:
     },
     "spp": 16,
     "spp_ref": 64,
+    "n_steps": 40,
     "progressive": true,
     "max_depth": 20,
     "max_depth_ref": 40,
@@ -375,7 +376,7 @@ robust, but the patterns are darker on average, so the print takes longer:
 
     "loss": {"tl": 0.7, "tu": 0.9}
 
-For a benchy of 4 mm with 200 voxels per side. The IoU is 1.0 for all of them:
+For a benchy of 4 mm with 200 voxels per side, and 40 steps. The IoU is 1.0 for all of them:
 
 .. list-table::
     :widths: 20 20 30 30

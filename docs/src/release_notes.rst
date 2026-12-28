@@ -26,6 +26,9 @@ Dr. TVAM 0.10.0
       * - ``fast_mode``
         - (new)
         - automatic, see below. So without ``spp``, ``spp_ref`` and ``spp_grad`` there is one ray per pixel, instead of 4 (16 for the final dose)
+      * - ``n_steps``
+        - 40
+        - 25
       * - ``projector.n_patterns``
         - 1000
         - 400

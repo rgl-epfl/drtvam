@@ -10,7 +10,7 @@ which is not specified. Dr.TVAM then uses the :ref:`fast mode <fast_mode>`, whic
 
     Using the fast mode.
 
-For example, a benchy with a size of 4 mm, pixels of 0.02 mm and 400 patterns takes about 7 s in total on an NVIDIA RTX 3060.
+For example, a benchy with a size of 4 mm, pixels of 0.02 mm and 400 patterns takes about 6 s in total on an NVIDIA RTX 3060.
 **For large prints, also enable** :ref:`filter_radon <performance_filter_radon>`. It reduces the time and the memory:
 
 .. code-block:: json
@@ -249,6 +249,7 @@ This is the configuration file of the first row. All the following sections only
         "projector": {"n_patterns": 300, "resx": 200, "resy": 200, "pixel_size": 0.02},
         "sensor": {"scalex": 3, "scaley": 3, "scalez": 3},
         "loss": {"tl": 0.7, "tu": 0.9},
+        "n_steps": 40,
         "transmission_only": false,
         "spp": 8,
         "spp_ref": 8
@@ -407,7 +408,7 @@ histogram.
       - Advice
     * - ``n_steps``
       - proportional
-      - Reduce it as long as the histogram is still good.
+      - The default is 25. Reduce it as long as the histogram is still good. Difficult prints (scattering, oxygen diffusion) can need more.
     * - ``n_patterns``
       - proportional
       - We rarely use more than 600, even for high resolution prints. See :ref:`below <performance_n_patterns>`.

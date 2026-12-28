@@ -146,6 +146,7 @@ With diffusion during the print
             "number_time_steps": 10
         },
         "print_time": 10,
+        "n_steps": 40,
         "loss": {"tp": 0.4, "top": 0.8, "tinhibitor": 0}
     }
 
@@ -232,7 +233,8 @@ The defaults of the loss are often too strict, because the inhibitor flows from 
       - 0
       - **0.998**
 
-The diffusion needs more time. For this example, the optimization takes about 8 s instead of 4 s on an RTX 3060.
+The diffusion needs more time. For this example, the optimization takes about 8 s instead of 4 s on an RTX 3060. It also needs more steps: with the default of 25 instead
+of 40, the IoU is 0.991.
 
 .. _oxygen_time_steps:
 
@@ -337,6 +339,7 @@ After one hour, the oxygen is 1.01 at the bottom of the sensor and 1.92 at the t
             "number_time_steps": 6
         },
         "print_time": 10.3,
+        "n_steps": 40,
         "loss": {"tp": 0.4, "top": 0.62, "tinhibitor": 0.2},
         "filter_radon": true
     }

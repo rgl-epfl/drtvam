@@ -66,7 +66,7 @@ All lengths are in mm. These are the values which Dr.TVAM cannot know:
 - The ``sensor`` is the grid of voxels in which the dose is calculated. A voxel is as large as a pixel, and the volume is 10% larger than the boat.
 - The ``loss`` defines the goal of the optimization: the voxels of the object should receive a dose between ``tu`` = 0.95 and 1. All others should stay below
   ``tl`` = 0.8.
-- The optimization has 40 steps (``n_steps``), and uses the :ref:`fast mode <fast_mode>`.
+- The optimization has 25 steps (``n_steps``), and uses the :ref:`fast mode <fast_mode>`.
 
 See :ref:`config_recipes` to change this for your setup.
 
@@ -85,20 +85,20 @@ Or on an Apple Silicon GPU, or on the CPU (not recommended):
     drtvam --backend=metal config.json
     drtvam --backend=llvm config.json
 
-On an NVIDIA RTX 3060, it takes about 7 seconds. The first run is slower, because the code for the GPU has to be compiled:
+On an NVIDIA RTX 3060, it takes about 6 seconds. The first run is slower, because the code for the GPU has to be compiled:
 
 .. code-block:: none
 
     Automatic size of 'sensor': 114 x 176 x 220 voxels, 2.28 x 3.52 x 4.4
     Using the fast mode.
     Optimizing patterns...
-    100%|██████████████████████████████| 40/40 [00:04<00:00,  8.84it/s, loss=[4.2836462e-05]]
+    100%|██████████████████████████████| 25/25 [00:02<00:00,  8.91it/s, loss=[0.44885176]]
     Rendering final state...
-    Pattern efficiency 0.0074
+    Pattern efficiency 0.0076
     Finding threshold for best IoU ...
     100%|██████████████████████████████| 100/100 [00:00<00:00, 626.08it/s]
     Best IoU: 1.0000
-    Best threshold: 0.801010
+    Best threshold: 0.827273
     Saving files...
     100%|██████████████████████████████| 406/406 [00:00<00:00, 1251.48it/s]
     All files have been written to /home/user/first_print
@@ -116,7 +116,7 @@ Open ``histogram.png``. It shows how many voxels receive which dose, inside of t
 .. image:: resources/hello_histogram.png
   :width: 600
 
-If the resin becomes solid at a dose between 0.8 and 0.95, exactly the voxels of the object are printed. This works well for acrylates, for example. The IoU of 1 is the
+If the resin becomes solid at a dose between 0.83 and 0.92, exactly the voxels of the object are printed. This works well for acrylates, for example. The IoU of 1 is the
 same information in one number.
 
 Next, look at the dose in 3D. We recommend the viewer `tev <https://github.com/Tom94/tev/>`_ for all ``.exr`` files. This is ``final.exr``. Each small square is one

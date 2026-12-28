@@ -153,7 +153,7 @@ The optimization parameters are in a JSON file, see the top of this page. These 
         ``tl`` leads to more contrast, but the patterns are less efficient, see :ref:`sparsity_tips`.
     * - **n_steps**
       - no
-      - The optimization runs for 30 steps (default 40) with the default linear L-BFGS optimizer.
+      - The optimization runs for 30 steps (default 25) with the default linear L-BFGS optimizer.
     * - **spp**
       - no
       - The number of rays per pixel. This setup uses the :ref:`fast mode <fast_mode>` with one ray per pixel. If your projector has an

@@ -16,7 +16,7 @@ or in the command line:
 
     drtvam config.json -Dprojector.max_pattern_value=0.2
 
-For example, a benchy with a size of 4 mm and the default options (400 patterns, ``tl`` = 0.8, ``tu`` = 0.95, extinction of 0.054 / mm):
+For example, a benchy with a size of 4 mm and the default options (400 patterns, ``tl`` = 0.8, ``tu`` = 0.95, extinction of 0.054 / mm) and 40 steps:
 
 .. list-table::
     :widths: 24 20 16 20 20
@@ -133,7 +133,8 @@ We can see that the patterns are very sparse and have bright spots. This leads t
         "projector": {"n_patterns": 300, "resx": 200, "resy": 200, "pixel_size": 0.02},
         "sensor": {"scalex": 3, "scaley": 3, "scalez": 3},
         "loss": {"tl": 0.6, "tu": 0.9},
-        "filter_radon": true
+        "filter_radon": true,
+        "n_steps": 40
     }
 
 .. raw:: html

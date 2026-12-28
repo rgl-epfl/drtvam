@@ -44,7 +44,7 @@ drtvam config.json
 ```
 
 Everything else has a default, for example the refractive index of the vial (`"ior": 1.5` in `"vial"`, for glass).
-This takes about 7 s on an NVIDIA RTX 3060. The results are in the same folder:
+This takes about 6 s on an NVIDIA RTX 3060. The results are in the same folder:
 
 | File | Content |
 | --- | --- |

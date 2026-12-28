@@ -519,8 +519,8 @@ These are not in a section, but at the top level of the file.
       - Description
     * - ``n_steps``
       - int
-      - 40
-      - Number of steps of the optimization.
+      - 25
+      - Number of steps (iterations) of the optimization. Use more if the histogram is not good yet, for example 40 with oxygen diffusion.
     * - ``fast_mode``
       - bool
       - automatic
@@ -751,7 +751,7 @@ This is the minimal configuration with all common options written out. All value
             "type": "linear_lbfgs",
             "m": 5
         },
-        "n_steps": 40,
+        "n_steps": 25,
         "fast_mode": true,
         "filter_radon": true,
         "transmission_only": true,
