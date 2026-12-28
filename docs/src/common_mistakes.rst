@@ -200,7 +200,8 @@ Number of rays
     * - ``"regular_sampling": true``
       - It always uses one ray per pixel, so ``spp``, ``spp_ref`` and ``spp_grad`` are ignored
 
-See the :doc:`performance tips <performance_tips>` for more details.
+Use the same value for ``spp``, ``spp_grad`` and ``spp_ref``. If ``spp_ref`` is lower, the final dose and the IoU look worse than the patterns really are.
+See :ref:`config_spp` for an explanation, and the :doc:`performance tips <performance_tips>` for more details.
 
 .. _mistake_vial:
 

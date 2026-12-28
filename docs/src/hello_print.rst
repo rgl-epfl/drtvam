@@ -8,7 +8,7 @@ short file ``config.json`` which describes your print.
 
 .. _hello_print_install:
 
-1. Installation
+Installation
 ---------------
 First, install a Python environment (Python, Anaconda, uv, ...), and then the latest version of Dr.TVAM:
 
@@ -25,7 +25,7 @@ Or the development version from GitHub:
 **Which hardware?** We recommend an NVIDIA GPU. Something like an RTX 2060, 3060, 4060 or better is sufficient for the first steps. A CPU also works, but it is much
 slower. Depending on the target, the resolution and the scattering, an optimization takes seconds to hours on a GPU, and minutes to days on a CPU.
 
-2. Configuration file
+Configuration file
 ---------------------
 Create a new folder with the :download:`3D Benchy <resources/benchy.ply>` and this file ``config.json`` (:download:`download <resources/example_config.json>`):
 
@@ -70,7 +70,7 @@ All lengths are in mm. These are the values which Dr.TVAM cannot know:
 
 See :ref:`config_recipes` to change this for your setup.
 
-3. Optimization
+Optimization
 ---------------
 Run this command in a terminal (Anaconda terminal, PowerShell, or any other where the Python environment is activated):
 
@@ -109,7 +109,7 @@ On an NVIDIA RTX 3060, it takes about 6 seconds. The first run is slower, becaus
 
 If there is a warning, see :ref:`common_mistakes`.
 
-4. Is the result good?
+Is the result good?
 ----------------------
 Open ``histogram.png``. It shows how many voxels receive which dose, inside of the object (blue) and outside of it (orange). There should be a gap between both:
 
@@ -137,7 +137,7 @@ The patterns look like this. There is a gamma correction to enhance low values:
 
 These screenshots were made with a cube as sensor and with 100 patterns, so your slices are smaller.
 
-5. Output files
+Output files
 ---------------
 All files are in the same folder as the configuration file. Use ``-Doutput=another_folder`` to change it.
 

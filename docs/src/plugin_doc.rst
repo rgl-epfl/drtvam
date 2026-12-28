@@ -1,7 +1,7 @@
 .. _plugin_doc:
 
-Documentation
-====================
+Overview of the plugins
+=======================
 
 Dr.TVAM extends the Mitsuba 3 framework with a few *plugins* that are specific
 to the TVAM problem setting. In particular, we use custom plugins to define the
@@ -28,15 +28,12 @@ some more values, for example the ``type`` and the ``motion`` of a projector.
 Plugins
 -------
 
-.. toctree::
-    :maxdepth: 1
-
-    plugin_reference/container
-    plugin_reference/projector
-    plugin_reference/sensor
-    plugin_reference/integrator
-    plugin_reference/loss
-    plugin_reference/optimizer
+- :doc:`plugin_reference/container`
+- :doc:`plugin_reference/projector`
+- :doc:`plugin_reference/sensor`
+- :doc:`plugin_reference/integrator`
+- :doc:`plugin_reference/loss`
+- :doc:`plugin_reference/optimizer`
 
 Own plugins
 -----------

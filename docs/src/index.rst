@@ -154,7 +154,8 @@ See :ref:`references` for all publications with Dr.TVAM, and the repositories wi
 .. toctree::
     :maxdepth: 1
     :hidden:
-    :caption: Getting started
+    :numbered: 2
+    :caption: 1. Getting started
 
     hello_print
     config_recipes
@@ -165,7 +166,8 @@ See :ref:`references` for all publications with Dr.TVAM, and the repositories wi
 .. toctree::
     :maxdepth: 1
     :hidden:
-    :caption: Guides
+    :numbered: 2
+    :caption: 2. Guides
 
     tutorials
     real_world_example
@@ -178,7 +180,8 @@ See :ref:`references` for all publications with Dr.TVAM, and the repositories wi
 .. toctree::
     :maxdepth: 1
     :hidden:
-    :caption: Low-level Python tutorial
+    :numbered: 1
+    :caption: 3. Low-level Python tutorial
 
     tuts/01 - Rendering
     tuts/02 - Optimizing
@@ -186,14 +189,22 @@ See :ref:`references` for all publications with Dr.TVAM, and the repositories wi
 .. toctree::
     :maxdepth: 1
     :hidden:
-    :caption: Reference
+    :numbered: 2
+    :caption: 4. Reference
 
     plugin_doc
+    plugin_reference/container
+    plugin_reference/projector
+    plugin_reference/sensor
+    plugin_reference/integrator
+    plugin_reference/loss
+    plugin_reference/optimizer
 
 .. toctree::
     :maxdepth: 1
     :hidden:
-    :caption: About
+    :numbered: 1
+    :caption: 5. About
 
     references
     license

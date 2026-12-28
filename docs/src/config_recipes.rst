@@ -206,7 +206,8 @@ For an absorption of 0.1 / mm and a scattering of 0.2 / mm:
         }
     },
     "spp": 16,
-    "spp_ref": 64,
+    "spp_grad": 16,
+    "spp_ref": 16,
     "n_steps": 40,
     "progressive": true,
     "max_depth": 20,
@@ -214,7 +215,7 @@ For an absorption of 0.1 / mm and a scattering of 0.2 / mm:
     "filter_radon": true
 
 - ``phase`` is the angular distribution. ``hg`` is the Henyey-Greenstein function: ``g`` = 0 is isotropic, and values close to 1 are typical for cells (forward scattering).
-- ``spp`` has to be higher, because the directions are random. Increase it until the result does not change. In a small test with a stronger scattering of
+- ``spp`` has to be higher, because the directions are random. Use the same value for ``spp_grad`` and ``spp_ref``, see :ref:`config_spp`. Increase it until the result does not change. In a small test with a stronger scattering of
   0.4 / mm, the IoU increased from 0.88 (``spp`` = 16) to 0.94 (``spp`` = 64).
 - ``progressive`` ignores almost all of the scattering for the first 5 steps, which is a good start for the optimization.
 - ``max_depth`` has to be larger than the number of scattering events of a ray. On average, this is scattering * length of the path, here 0.2 / mm * 14 mm = 3, but some
@@ -262,7 +263,7 @@ The light of an LED is not perfectly parallel, so the image is only sharp in the
 
 - The numerical aperture is about ``aperture_radius / focus_distance``, here 0.027.
 - If ``focus_distance`` and ``distance`` are the same, the focus is at the axis of rotation (without refraction).
-- ``spp`` should be at least 10, because the rays have random positions in the aperture. The fast mode is switched off automatically.
+- ``spp`` should be at least 10 (the same for ``spp_grad`` and ``spp_ref``, see :ref:`config_spp`), because the rays have random positions in the aperture. The fast mode is switched off automatically.
 
 See :ref:`projector_calibration` to measure these values.
 
@@ -432,6 +433,7 @@ voxel. This helps if the voxels are large compared to the details of the object.
     "sensor": {"film": {"surface_aware": true}},
     "final_sensor": {},
     "spp": 8,
+    "spp_ref": 8,
     "filter_radon": true
 
 ``final_sensor`` is required, because the histogram and the metrics need a usual volume. ``{}`` uses the automatic size. The fast mode is switched off automatically.

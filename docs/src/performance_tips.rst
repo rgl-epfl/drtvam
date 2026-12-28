@@ -326,7 +326,9 @@ The time is proportional to the number of samples per pixel. There are three of 
 
 - ``spp`` is used for the dose during the optimization,
 - ``spp_grad`` for the gradient,
-- ``spp_ref`` only for the final result. A higher value is a good test whether ``spp`` was sufficient.
+- ``spp_ref`` only for the final result.
+
+We recommend the same value for all three, see :ref:`config_spp`. To test whether it is sufficient, simulate the final patterns again with a much higher ``spp_ref``.
 
 ``regular_sampling`` starts the ray at the center of each pixel instead of a random position. This avoids noise, but it means that there is
 always one ray per pixel, no matter which ``spp`` or ``spp_ref`` is used.
