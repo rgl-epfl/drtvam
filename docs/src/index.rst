@@ -109,6 +109,7 @@ When using Dr.TVAM in academic projects, please cite the associated publications
     :hidden:
 
     basic_usage
+    common_mistakes
     tutorials
     plugin_doc
     references
