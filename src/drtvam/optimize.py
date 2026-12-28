@@ -9,6 +9,7 @@ import json
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 
+from drtvam.checks import check_aliasing, check_config
 from drtvam.geometry import geometries
 from drtvam.utils import save_img, save_npz, save_vol, save_histogram, discretize, iou_loss, bhattacharyya_distance_coefficient
 from drtvam.utils import wasserstein_distance_volumes, calculate_absorbed_dose, mesh_positions_key
@@ -170,6 +171,16 @@ def optimize(config, patterns_fwd=None):
             raise ValueError("'fast_mode' = true is not compatible with\n  - " + "\n  - ".join(issues) +
                              "\nPlease change these options, or remove 'fast_mode'.")
 
+    for message in check_config(config_copy, scene):
+        print(f"Warning: {message}")
+    aliasing = check_aliasing(config_copy, scene)
+
+    def print_aliasing():
+        if aliasing is not None:
+            print(f"\n{'!' * 118}\n{aliasing}\n{'!' * 118}\n")
+
+    print_aliasing()
+
     # Compress and write all files in the background
     pool = ThreadPoolExecutor(8)
     saving = []
@@ -193,6 +204,8 @@ def optimize(config, patterns_fwd=None):
             # Wait until the file is written, and raise an error if this failed
             task.result()
         pool.shutdown()
+        # Again at the end, because the first message is easily missed
+        print_aliasing()
         print(f"All files have been written to {os.path.abspath(output)}")
 
     # Computing reference

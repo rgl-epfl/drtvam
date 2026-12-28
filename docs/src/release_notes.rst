@@ -19,6 +19,7 @@ Dr. TVAM 0.10.0
 - Faster export: all files are written in parallel in the background, and the histogram is calculated on the GPU. The command still waits until all files are complete, and prints a message.
 - ``save_vol`` also works for volumes without an axis for the channels.
 - ``fast_mode`` distributes the light of a pixel to all slices which it overlaps. This avoids horizontal stripes if the pixels do not fit to the voxels. See :ref:`regular_sampling` and `[#18] <https://github.com/rgl-epfl/drtvam/issues/18>`_.
+- Warn about common mistakes in the configuration, for example if the target does not fit into the sensor, or if the projector is not wide enough. There is a large warning if the pixels do not fit to the voxels and there is only one ray per pixel (``fast_mode`` or ``regular_sampling``). See :ref:`common_mistakes` and `[#76] <https://github.com/rgl-epfl/drtvam/issues/76>`_.
 - Add a new optional parameter ``projector.max_pattern_value`` to set an upper bound on the pattern intensity. It can help reduce sparsity and increase energy efficiency of the patterns. See `[#79] <https://github.com/rgl-epfl/drtvam/pull/79>`_.
 - The loss option ``weight_sparsity`` is deprecated and now raises a warning. Use ``projector.max_pattern_value`` instead. See `[#79] <https://github.com/rgl-epfl/drtvam/pull/79>`_.
 - Standard LBFGS optimizer is now available and a few related bugs are fixed. See `[#79] <https://github.com/rgl-epfl/drtvam/pull/79>`_.

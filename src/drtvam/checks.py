@@ -1,0 +1,201 @@
+import numpy as np
+import drjit as dr
+import mitsuba as mi
+
+from drtvam.utils import mesh_positions_key
+
+
+def check_config(config, scene):
+    """
+    Look for common mistakes in a configuration, which are allowed but can lead to bad results.
+
+    `config` is the content of the configuration file, and `scene` the corresponding scene. The target has to be at its original
+    position. Returns a list of messages.
+    """
+    shapes = {shape.id(): shape for shape in scene.shapes()}
+    sensor = _sensor(scene)
+    projector = scene.emitters()[0]
+    vertices = _vertices(shapes['target']) if 'target' in shapes else None
+
+    known = _is_known(projector)
+    messages = _check_voxels(config, sensor, projector) if known else []
+    if known and vertices is not None and len(vertices) > 0:
+        messages += _check_target(config['vial'], shapes, sensor, projector, vertices)
+    messages += _check_sampling(config)
+
+    if config['vial'].get('occlusions'):
+        messages.append("The vial contains occlusions. Check that the target does not intersect them, and that it is not in their "
+                        "shadow for too many angles.")
+    if config['vial']['type'] == 'index_matched':
+        messages.append("The vial is 'index_matched', but a real vial is never perfectly index matched. For a higher accuracy, use "
+                        "'cylindrical' with the refractive index of the bath as 'ior_surrounding'.")
+    return messages
+
+
+def _sensor(scene):
+    return next(s for s in scene.sensors() if s.id() != 'final_sensor')
+
+
+def _is_known(projector):
+    # They do not have to exist for custom projectors
+    return hasattr(projector, 'pixel_size') and hasattr(projector, 'crop')
+
+
+def _to_numpy(vector):
+    return np.array(vector, dtype=np.float64).ravel()
+
+
+def _vertices(shape):
+    if not shape.is_mesh():
+        return None
+    params = mi.traverse(shape)
+    return params[mesh_positions_key(params)].numpy().reshape(-1, 3).astype(np.float64)
+
+
+def _pixel_size(projector):
+    size = _to_numpy(projector.pixel_size)
+    return np.array([size[0], size[-1]])
+
+
+def _voxel_text(sensor):
+    return " x ".join(f"{size:.4g}" for size in _to_numpy(sensor.voxel_size))
+
+
+def _pixels_fit(sensor, projector):
+    """Is a voxel 1, 2, 3, ... times as large as a pixel?"""
+    voxel, pixel = _to_numpy(sensor.voxel_size), _pixel_size(projector)
+    ratio = voxel[2] / pixel[1]
+    # Rounding errors should not matter for the whole height
+    return round(ratio) >= 1 and abs(ratio / round(ratio) - 1) * sensor.resolution().z < 0.1 and pixel[0] <= 1.001 * voxel[:2].min()
+
+
+def _rows_between_slices(sensor, projector):
+    """Are the centers of some rows of pixels exactly between two slices?"""
+    height = _pixel_size(projector)[1]
+    # The rows start at the top
+    row = _to_numpy(projector.crop_offset)[1] + np.arange(projector.crop.y) + 0.5 - projector.res.y / 2
+    z = (-row * height - _to_numpy(sensor.bbox.min)[2]) / _to_numpy(sensor.voxel_size)[2]
+    inside = (z > 0.5) & (z < sensor.resolution().z - 0.5)
+    return bool(np.any(np.abs(z - np.round(z))[inside] < 1e-3))
+
+
+def check_aliasing(config, scene):
+    """Returns a message if there is exactly one ray per pixel, and the pixels do not fit to the voxels. Otherwise returns `None`."""
+    sensor, projector = _sensor(scene), scene.emitters()[0]
+    if not _is_known(projector) or not _is_regular(config):
+        return None
+    if _pixels_fit(sensor, projector):
+        # The fast mode distributes the light of these rows to both slices
+        if config.get('fast_mode', False) or not _rows_between_slices(sensor, projector):
+            return None
+        return f"""ALIASING: the rows of pixels are exactly between two slices of the sensor!
+  Rows of the projector: {projector.res.y}
+  Slices of the sensor:  {sensor.resolution().z}
+'regular_sampling' uses exactly one ray per pixel. Rounding errors decide which slice gets its light, so some slices can
+get no light at all. The final dose and the IoU do NOT show this problem correctly, because they use the same rays.
+Please use an even number of rows and slices (or an odd number for both), or use 'fast_mode'."""
+    mode = 'fast_mode' if config.get('fast_mode', False) else 'regular_sampling'
+    return f"""ALIASING: the pixels and the voxels do not have the same size!
+  Pixels of the projector: {_pixel_size(projector)[0]:.4g}
+  Voxels of the sensor:    {_voxel_text(sensor)}
+'{mode}' uses exactly one ray per pixel. Some voxels can get too much or too little light, and the patterns can have
+stripes. The final dose and the IoU do NOT show this problem, because they are calculated with the same rays.
+Please use the same size for both, or voxels which are 2, 3, ... times larger."""
+
+
+def _check_voxels(config, sensor, projector):
+    messages = []
+    voxel, text = _to_numpy(sensor.voxel_size), _voxel_text(sensor)
+    if voxel.max() > 1.001 * voxel.min():
+        messages.append(f"The voxels of the sensor are not cubes ({text}). Check that this is intended.")
+    # There is a separate warning for a single ray per pixel
+    if not _pixels_fit(sensor, projector) and not _is_regular(config):
+        messages.append(f"The pixels of the projector ({_pixel_size(projector)[0]:.4g}) do not fit to the voxels of the sensor ({text}). "
+                        "It is recommended that they have the same size, or that a voxel is 2, 3, ... times larger.")
+    return messages
+
+
+def _check_target(vial, shapes, sensor, projector, vertices):
+    messages = []
+    lower, upper = vertices.min(axis=0), vertices.max(axis=0)
+    # Do not complain about rounding errors
+    tol = 1e-3 * (upper - lower).max()
+
+    outside = [axis for axis, a, b, c, d in zip("xyz", lower, upper, _to_numpy(sensor.bbox.min), _to_numpy(sensor.bbox.max))
+               if a < c - tol or b > d + tol]
+    if outside:
+        messages.append(f"The target is larger than the sensor in {' and '.join(outside)}, so a part of it is ignored.")
+
+    # Distance of the target to the axis of rotation
+    radius = np.hypot(vertices[:, 0], vertices[:, 1]).max()
+    kind = vial['type']
+    n = vial.get('medium', {}).get('ior', 1.) / vial.get('ior_surrounding', 1.)
+    r_int = {'index_matched': 'r', 'cylindrical': 'r_int', 'double_cylindrical': 'r_int_outer'}.get(kind)
+    r_ext = {'cylindrical': 'r_ext', 'double_cylindrical': 'r_ext_outer'}.get(kind)
+
+    interior = next((shape for shape in shapes.values() if shape.interior_medium() is not None), None)
+    if r_int is not None:
+        inside = radius <= vial[r_int] + tol
+    else:
+        # At least, the bounding boxes can be compared
+        box = interior.bbox()
+        inside = np.all(lower[:2] >= _to_numpy(box.min)[:2] - tol) and np.all(upper[:2] <= _to_numpy(box.max)[:2] + tol)
+    if interior is not None:
+        box = interior.bbox()
+        inside &= lower[2] >= _to_numpy(box.min)[2] - tol and upper[2] <= _to_numpy(box.max)[2] + tol
+    if kind == 'double_cylindrical':
+        # The target can also be around the inner cylinder, but this is only a rough check
+        inside &= np.hypot(vertices[:, 0], vertices[:, 1]).min() >= vial['r_ext_inner'] - tol
+    if not inside:
+        messages.append("The target is not completely within the resin of the vial.")
+
+    if r_ext is not None and n > 1:
+        # Refraction bends the outermost ray, such that this is its smallest distance to the axis
+        limit = vial[r_ext] / n
+        if limit < vial[r_int] and radius > limit + tol:
+            messages.append(f"The target has a radius of {radius:.4g}. Due to refraction, the light does not reach the outer part of "
+                            f"the resin from all angles. The limit is r_ext / n = {limit:.4g} for this vial, and the dose is lower "
+                            "outside of it. An index matching bath ('ior_surrounding') increases it.")
+
+    # Is the target visible? Refraction magnifies it in x
+    half_width = radius if r_ext is None else min(radius * max(n, 1), vial[r_ext])
+    pixel = _pixel_size(projector)
+    first = _to_numpy(projector.crop_offset) - _to_numpy(projector.res) / 2
+    edges = np.stack([first, first + _to_numpy(projector.crop)]) * pixel
+    # The rows start at the top. Because of the rotation, the target has to fit on both sides
+    x = min(-edges[0, 0], edges[1, 0])
+    hidden = []
+    if half_width > x + pixel[0]:
+        hidden.append("wide")
+    if upper[2] > -edges[0, 1] + pixel[1] or lower[2] < -edges[1, 1] - pixel[1]:
+        hidden.append("high")
+    if hidden:
+        cropped = np.any(_to_numpy(projector.crop) != _to_numpy(projector.res))
+        messages.append(f"The projector is not {' and '.join(hidden)} enough to illuminate the whole target. Increase the number of "
+                        f"pixels{', or change the crop' if cropped else ''}.")
+    return messages
+
+
+def _is_regular(config):
+    return config.get('regular_sampling', config.get('fast_mode', False))
+
+
+def _check_sampling(config):
+    messages = []
+    regular = _is_regular(config)
+    if regular and not config.get('fast_mode', False):
+        ignored = [f"'{key}' = {config[key]}" for key in ('spp', 'spp_ref', 'spp_grad') if config.get(key, 1) > 1]
+        if ignored:
+            messages.append(f"'regular_sampling' always uses one ray per pixel, so {' and '.join(ignored)} "
+                            f"{'is' if len(ignored) == 1 else 'are'} ignored. Disable 'regular_sampling' to use more rays.")
+
+    spp = 1 if regular else config.get('spp', 4)
+    advice = "Consider 'regular_sampling' = false and an 'spp' of at least 10" if regular else "Consider at least 10"
+    if not config.get('transmission_only', True) and spp < 10:
+        messages.append(f"'transmission_only' = false with a low 'spp' = {spp}. {advice} to sample both the reflected and the "
+                        "transmitted light.")
+    projector = config['projector']
+    if projector['type'] in ('lens', 'telecentric') and projector.get('aperture_radius', 0) > 0 and spp < 10:
+        messages.append(f"The projector is of the type '{projector['type']}' with a low 'spp' = {spp}. {advice} to sample the "
+                        "aperture.")
+    return messages
