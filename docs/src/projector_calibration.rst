@@ -21,7 +21,7 @@ vial, and adapt the parameters until both agree:
       - ``pixel_size``, ``aperture_radius``, ``focus_distance``, ``distance``
       - :ref:`Measure the pixel size <calibrate_telecentric>`, and compare the light of single pixels
     * - ``lens``
-      - ``pixel_size`` or ``fov``, ``aperture_radius``, ``focus_distance``, ``distance``
+      - ``pixel_size``, ``aperture_radius``, ``focus_distance``, ``distance``
       - :ref:`Compare the light of single pixels <calibrate_lens>`
 
 These parameters do not have default values, because a wrong value leads to patterns which fail in a real print.
@@ -179,17 +179,11 @@ Some remarks:
 Calibration of a real ``lens`` projector
 ----------------------------------------
 This example shows how to calibrate a :ref:`real lens projector <lens_projector>` setup.
-The parameters for such a projector are ``resx``, ``resy``, ``fov`` (or ``pixel_size``), ``aperture_radius``, ``focus_distance`` and
-``distance``.
+The parameters for such a projector are ``pixel_size``, ``aperture_radius``, ``focus_distance`` and ``distance``, and the number of pixels ``resx`` and ``resy``.
 
 A sketch of the parameters is given in this figure. With a 1:1 imaging, ``focus_distance`` is twice the focal length of the lens:
 
 .. image:: resources/drawings/single_lens.svg
-  :width: 600
-
-The relation to the field of view:
-
-.. image:: resources/setup_lens_rays.png
   :width: 600
 
 The steps are:
@@ -202,14 +196,17 @@ Parameters
 ~~~~~~~~~~
 The challenge in the calibration is to find the parameters ``aperture_radius``, ``focus_distance`` and ``distance``.
 
-- ``fov`` indicates the field of view in the image plane in x direction in degrees. It can be measured with a ruler.
-  But since it also depends on the ``distance``, it is intertwined with the other parameters.
+- ``pixel_size`` is the size of a pixel in the focal plane. Project an image with a known number of pixels, and measure its width with a ruler or a detector.
 - ``aperture_radius`` is the radius of the aperture, which describes how large the light cone is going to be. Note that this is an abstract,
   conceptualized projector. So the aperture radius is not the physical aperture of a lens, but rather a parameter that describes the light
   cone of the projector, which also depends on your illumination source.
 - ``focus_distance`` is roughly the distance from the lens to the focal plane, which is the plane where the rays are focused.
 
-Specify either ``fov`` or ``pixel_size``, but not both. See the :ref:`lens projector <lens_projector>` for the relation between them.
+Instead of ``pixel_size``, the field of view ``fov`` in degrees can be specified. We do not recommend it, because it also depends on ``focus_distance`` and ``resx``. So it is intertwined with
+the other parameters. See the :ref:`lens projector <lens_projector>` for the relation between them:
+
+.. image:: resources/setup_lens_rays.png
+  :width: 600
 
 Simulation
 ~~~~~~~~~~
@@ -235,7 +232,7 @@ The following configuration file generates the traces of single pixels through a
             "n_patterns": 1,
             "resx": 740,
             "resy": 700,
-            "fov": 5.57,
+            "pixel_size": 0.019984,
             "aperture_radius": 2.1,
             "focus_distance": 152,
             "distance": 150

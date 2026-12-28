@@ -322,36 +322,7 @@ Lens Projector (``lens``)
 .. image:: ../resources/drawings/single_lens.svg
   :width: 600
 
-This plugin implements a projector with a spherical lens, and an aperture. It
-requires the following additional parameters, and the ``distance`` has to be
-specified:
-
-.. list-table::
-    :widths: 18 14 18 50
-    :header-rows: 1
-
-    * - Key
-      - Type
-      - Default
-      - Description
-
-    * - ``fov``
-      - ``float``
-      - **required**
-      - The field of view of the projector in the horizontal axis, in degrees.
-
-    * - ``aperture_radius``
-      - ``float``
-      - **required**
-      - The radius of the aperture, in scene units.
-
-    * - ``focus_distance``
-      - ``float``
-      - **required**
-      - The distance from the projector to the focal plane, in scene units.
-
-Alternatively, the configuration file can be specified by the pixel size in the object space. This is recommended. It is not possible to specify both ``fov``
-and ``pixel_size``:
+This plugin implements a projector with a spherical lens, and an aperture. Three values describe it, and the ``distance`` to the axis of rotation:
 
 .. list-table::
     :widths: 18 14 18 50
@@ -365,31 +336,22 @@ and ``pixel_size``:
     * - ``pixel_size``
       - ``float``
       - **required**
-      - The size of a pixel in the image plane, in scene units. 
+      - The size of a pixel in the focal plane, in scene units. For a 1:1 imaging, it is the size of a pixel of the DMD.
 
     * - ``aperture_radius``
       - ``float``
       - **required**
-      - The radius of the aperture, in scene units.
+      - The radius of the aperture at the lens, in scene units. It determines how large the light cone of each pixel is.
 
     * - ``focus_distance``
       - ``float``
       - **required**
-      - The distance from the projector to the focal plane, in scene units.
+      - The distance from the lens to the focal plane, in scene units. For a 1:1 imaging, it is twice the focal length of the lens.
 
-
-As the lens projector is unintuitive to use, a schematic representation of the light rays is provided here:
-
-.. image:: ../resources/setup_lens_rays.png
-  :width: 600
-
-Pixel size and field of view are directly related, and the following equation holds:
-
-.. math::
-
-    \text{pixel_size} \cdot \text{resx} = \tan\left(\frac{\text{fov}}{2}\right) \cdot 2 \cdot \text{focus_distance}
-
-where ``resx`` is the horizontal resolution of the projector, ``fov`` is the field of view in degrees, and ``focus_distance`` is the distance from the projector to the focal plane.
+    * - ``distance``
+      - ``float``
+      - **required**
+      - The distance from the lens to the axis of rotation. If it is the same as ``focus_distance``, the image is sharp at the axis (without refraction).
 
 See :ref:`projector_calibration` for more information on how to calibrate the ``lens`` projector.
 
@@ -406,7 +368,7 @@ Example usage within `config.json`:
         "n_patterns": 1,
         "resx": 740,
         "resy": 700,
-        "fov": 5.58,
+        "pixel_size": 0.019756,
         "aperture_radius": 4.0,
         "focus_distance": 150.0,
         "motion": "circular",
@@ -415,9 +377,22 @@ Example usage within `config.json`:
 
 In this case the chief rays are not parallel to each other. This system is best calibrated with experimental capture of the patterns (from the side or above).
 
+Field of view instead of pixel size
+"""""""""""""""""""""""""""""""""""
 
-Alternatively, similar to before the configuration file can be also specified by the 
-object space pixel size:
+``fov`` can be used instead of ``pixel_size``, but not both. It is the field of view of the projector in the horizontal axis, in degrees. We recommend ``pixel_size``, because it can be
+measured directly. ``fov`` also depends on ``resx`` and ``focus_distance``, so all of them have to be changed together:
+
+.. math::
+
+    \text{pixel_size} \cdot \text{resx} = \tan\left(\frac{\text{fov}}{2}\right) \cdot 2 \cdot \text{focus_distance}
+
+where ``resx`` is the horizontal resolution of the projector, ``fov`` is the field of view in degrees, and ``focus_distance`` is the distance from the projector to the focal plane.
+
+.. image:: ../resources/setup_lens_rays.png
+  :width: 600
+
+The example above with ``fov``:
 
 .. code-block:: json
 
@@ -426,12 +401,9 @@ object space pixel size:
         "n_patterns": 1,
         "resx": 740,
         "resy": 700,
-        "pixel_size": 0.019756,
+        "fov": 5.58,
         "aperture_radius": 4.0,
         "focus_distance": 150.0,
         "motion": "circular",
         "distance": 150
     }
-
-In this case it holds that ``pixel_size * resx == tan(fov / 2) * 2 * focus_distance``.
-

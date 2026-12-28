@@ -230,8 +230,18 @@ The default, so ``type`` is optional.
 
 Cuvette: square
 ~~~~~~~~~~~~~~~
-.. image:: resources/drawings/square.svg
-  :width: 420
+Use it together with ``filter_corner``, because the corners of a real cuvette are round:
+
+.. list-table::
+    :widths: 57 43
+    :header-rows: 1
+
+    * - ``vial``
+      - ``filter_corner``
+    * - .. image:: resources/drawings/square.svg
+          :width: 390
+      - .. image:: resources/drawings/filter_corner.svg
+          :width: 270
 
 .. code-block:: json
 
@@ -278,12 +288,25 @@ Cuvette: square
       - 100
       - Height of the vial, centered at z = 0. The resin fills 90% of it.
 
-**Also use** ``filter_corner``. The corners of a real cuvette are round, so the light through them does not arrive where it is calculated. This option disables all pixels whose rays hit the
-vial closer to a corner than ``radius``. It is at the top level of the configuration, and not a part of ``vial``. See :ref:`config_filter_corner`.
+**filter_corner:** light through the round corners does not arrive where it is calculated. So this option disables all pixels whose rays hit the vial in the orange circles. It is at the top
+level of the configuration, and not a part of ``vial``:
 
-.. image:: resources/drawings/filter_corner.svg
-  :width: 300
+.. list-table::
+    :widths: 24 12 18 46
+    :header-rows: 1
 
+    * - Key
+      - Type
+      - Default
+      - Description
+    * - ``filter_corner.radius``
+      - length
+      - 0.1
+      - Rays which hit the vial closer to a corner than this distance are not used. Use at least the radius of the round corners.
+    * - ``filter_corner.dist``
+      - length
+      - ``w_ext`` / 2
+      - Position of the corners: x = ±\ ``dist`` and y = ±\ ``dist``. Usually, you do not need it.
 
 .. _config_vial_double:
 
@@ -653,7 +676,7 @@ lens.
     * - ``fov``
       - degrees
       - from ``pixel_size``
-      - Horizontal field of view, can be used instead of ``pixel_size``. We recommend ``pixel_size``.
+      - Horizontal field of view. It can be used instead of ``pixel_size``, but we recommend ``pixel_size`` because it can be measured directly.
 
 For ``telecentric`` and ``lens``, ``spp`` should be at least 10 because the rays have random positions in the aperture, see :ref:`config_spp`.
 
@@ -993,20 +1016,13 @@ These are not in a section, but at the top level of the file.
 
 filter_corner
 ~~~~~~~~~~~~~
-For :ref:`square vials <config_vial_square>`. Their corners are round in reality, so light which hits them is not predictable. This option does not use the pixels whose rays hit the vial
-close to a corner. Pixels which do not hit the vial are also disabled.
-
-.. image:: resources/drawings/filter_corner.svg
-  :width: 300
+Do not use the pixels whose rays hit the vial close to a corner. This option is mainly for the :ref:`square vial <config_vial_square>`, where it is explained with a drawing:
 
 .. code-block:: json
 
     "filter_corner": {"radius": 0.2}
 
-- ``radius`` (length, default 0.1): rays which hit the vial closer to a corner than this distance are not used. Use at least the radius of the round corners.
-- ``dist`` (length, default ``w_ext`` / 2): the corners are at x = ±\ ``dist`` and y = ±\ ``dist``. Only **required** for other types of vials.
-
-It is an own section at the top level of the configuration, and not a part of ``vial``. It can be combined with ``filter_radon``.
+Pixels which do not hit the vial are also disabled. For other types of vials, ``dist`` is **required**. ``filter_corner`` can be combined with ``filter_radon``.
 
 .. _config_physical_model:
 

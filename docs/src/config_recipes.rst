@@ -105,11 +105,16 @@ The type ``index_matched`` ignores all surfaces, so it is only an approximation.
 **Square cuvette:** ``w_int`` and ``w_ext`` are the inner and the outer width. ``filter_corner`` is optional. It avoids light through the corners, because they are
 round in reality, see :ref:`config_filter_corner`:
 
-.. image:: resources/drawings/square.svg
-  :width: 420
+.. list-table::
+    :widths: 57 43
+    :header-rows: 1
 
-.. image:: resources/drawings/filter_corner.svg
-  :width: 300
+    * - ``vial``
+      - ``filter_corner``
+    * - .. image:: resources/drawings/square.svg
+          :width: 390
+      - .. image:: resources/drawings/filter_corner.svg
+          :width: 270
 
 .. code-block:: json
 
