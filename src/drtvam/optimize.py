@@ -240,6 +240,9 @@ def optimize(config, patterns_fwd=None):
         params[patterns_key] = dr.zeros(mi.Float, dr.width(active_pixels))
         params.update()
 
+        total = projector.n_patterns * projector.res.x * projector.res.y
+        print(f"'filter_radon': {len(active_pixels) / 1e6:.3g} of {total / 1e6:.3g} million pixels are used ({len(active_pixels) / total:.0%}).")
+
         del radon, radon_integrator
         dr.flush_malloc_cache()
         dr.sync_thread()

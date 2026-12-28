@@ -178,7 +178,7 @@ See :ref:`references` for all publications with Dr.TVAM, and the repositories wi
 .. toctree::
     :maxdepth: 1
     :hidden:
-    :caption: Python API
+    :caption: Low-level Python tutorial
 
     tuts/01 - Rendering
     tuts/02 - Optimizing

@@ -34,9 +34,10 @@ Start with the first two, all others are independent of each other.
     * - :doc:`forward_projection`
       - Simulate existing patterns under other conditions
 
-Using Python API
-----------------
-Dr.TVAM provides a set of abstractions that can be used and extended to fit a wide variety of TVAM printing setups. For more advanced users, there are two notebooks:
+Low-level Python tutorial
+-------------------------
+Dr.TVAM provides a set of abstractions that can be used and extended to fit a wide variety of TVAM printing setups. Two notebooks show how to use them, for advanced users who
+want to write their own optimization:
 
 .. list-table::
     :widths: 35 65
@@ -65,5 +66,7 @@ A configuration file can also be used in Python. The dictionary has the same ent
         "projector": {"pixel_size": 0.02},
         "output": "results"
     })
+
+This is the high-level function behind the command line tool, so you often do not need the low-level interface.
 
 The :ref:`documentation of the plugins <plugin_doc>` describes all classes.
