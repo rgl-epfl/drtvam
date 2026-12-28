@@ -170,16 +170,41 @@ def optimize(config, patterns_fwd=None):
             raise ValueError("'fast_mode' = true is not compatible with\n  - " + "\n  - ".join(issues) +
                              "\nPlease change these options, or remove 'fast_mode'.")
 
+    # Compress and write all files in the background
+    pool = ThreadPoolExecutor(8)
+    saving = []
+
+    def save(function, filename, *args, **kwargs):
+        saving.append(pool.submit(function, os.path.join(output, filename), *args, **kwargs))
+
+    def save_volume(name, vol):
+        vol = vol.numpy()
+        save(np.save, f"{name}.npy", vol)
+        save(lambda path: save_vol(vol, path), f"{name}.exr")
+
+    def save_patterns(patterns):
+        save(save_npz, "patterns.npz", patterns=patterns)
+        for i, pattern in enumerate(patterns):
+            save(lambda path, pattern=pattern: save_img(pattern, path), os.path.join("patterns", f"{i:04d}.exr"))
+
+    def wait_for_files():
+        print("Saving files...")
+        for task in tqdm.tqdm(saving):
+            # Wait until the file is written, and raise an error if this failed
+            task.result()
+        pool.shutdown()
+        print(f"All files have been written to {os.path.abspath(output)}")
+
     # Computing reference
     if surface_aware:
         target = sensor.compute_volume(scene)
-        save_vol(target[..., 0, None], os.path.join(output, "target_in.exr"))
-        save_vol(target[..., 1, None], os.path.join(output, "target_out.exr"))
+        target_np = target.numpy()
+        save(np.save, "target.npy", target_np)
+        save(lambda path: save_vol(target_np[..., 0, None], path), "target_in.exr")
+        save(lambda path: save_vol(target_np[..., 1, None], path), "target_out.exr")
     else:
         target = discretize(scene, sensor=sensor)
-        save_vol(target, os.path.join(output, "target.exr"))
-
-    np.save(os.path.join(output, "target.npy"), target.numpy())
+        save_volume("target", target)
 
     patterns_key = 'projector.active_data'
     pixels_key = 'projector.active_pixels'
@@ -318,8 +343,7 @@ def optimize(config, patterns_fwd=None):
         print("Rendering final state...")
         vol_final = mi.render(scene, params, spp=spp_ref, integrator=integrator_final, sensor=final_sensor)
 
-        np.save(os.path.join(output, "final.npy"), vol_final.numpy())
-        save_vol(vol_final, os.path.join(output, "final.exr"))
+        save_volume("final", vol_final)
 
         np.save(os.path.join(output, "loss.npy"), loss_hist)
         np.save(os.path.join(output, "timing.npy"), timing_hist)
@@ -327,10 +351,8 @@ def optimize(config, patterns_fwd=None):
         imgs_final = projector.patterns()
         dr.eval(imgs_final)
 
-        print("Saving images...")
-        for i in trange(imgs_final.shape[0]):
-            save_img(imgs_final[i], os.path.join(output, "patterns", f"{i:04d}.exr"))
-        save_npz(os.path.join(output, "patterns.npz"), patterns=imgs_final.numpy())
+        save_patterns(imgs_final.numpy())
+        wait_for_files()
 
         return vol_final
     else:
@@ -410,18 +432,16 @@ def optimize(config, patterns_fwd=None):
     scaled_array = normalized_array * 255
     # Step 3: Convert to np.uint8
     final_array = scaled_array.astype(np.uint8)
-    # The compression is slow for large patterns, so continue in the meantime
-    pool = ThreadPoolExecutor(2)
-    saving = [pool.submit(save_npz, os.path.join(output, "patterns_normalized_uint8.npz"), patterns=final_array),
-              pool.submit(save_npz, os.path.join(output, "patterns.npz"), patterns=array)]
+    # The compression is slow for large patterns, so start with it
+    save(save_npz, "patterns_normalized_uint8.npz", patterns=final_array)
+    save_patterns(array)
 
 
     # fix this in future for nicer export
     # each forward model should have their own export features
     if "physical_model" in config:
         for outs in zip(fwd_outputs, ["polymerization", "inhibitor"]):
-            save_vol(outs[0], os.path.join(output, f"final_{outs[1]}.exr"))
-            np.save(os.path.join(output, f"final_{outs[1]}.npy"), outs[0].numpy())
+            save_volume(f"final_{outs[1]}", outs[0])
             # test a range from 0 to 1.3
             print("Finding threshold for best IoU ...")
             thresholds = np.linspace(0, 1.3, 100)
@@ -437,24 +457,17 @@ def optimize(config, patterns_fwd=None):
                            efficiency, iou, thresholds, best_threshold, best_threshold_normalized, absorbed_dose)
 
 
-    np.save(os.path.join(output, "final.npy"), vol_final.numpy())
-    save_vol(vol_final, os.path.join(output, "final.exr"))
+    save_volume("final", vol_final)
 
     np.save(os.path.join(output, "loss.npy"), loss_hist)
     np.save(os.path.join(output, "timing.npy"), timing_hist)
-
-
-    print("Saving images...")
-    for i in trange(imgs_final.shape[0]):
-        save_img(imgs_final[i], os.path.join(output, "patterns", f"{i:04d}.exr"))
 
 
     # save a high resolution in case of surface aware since the resolution
     # might be low of target.exr/npy
     if surface_aware:
         target = discretize(scene, sensor=final_sensor)
-        np.save(os.path.join(output, "target_binary.npy"), target.numpy())
-        save_vol(target, os.path.join(output, "target_binary.exr"))
+        save_volume("target_binary", target)
 
     efficiency = np.sum(normalized_array / normalized_array.size)
     print("Pattern efficiency {:.4f}".format(efficiency))
@@ -505,10 +518,7 @@ def optimize(config, patterns_fwd=None):
     save_histogram(vol_final, target, os.path.join(output, "histogram.png"),
                    efficiency, iou, thresholds, best_threshold, best_threshold_normalized, absorbed_dose)
 
-    for task in saving:
-        # Wait, and raise an error if there was one
-        task.result()
-    pool.shutdown()
+    wait_for_files()
 
     return vol_final
 

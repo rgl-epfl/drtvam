@@ -429,14 +429,32 @@ def test_config(tmp_path, capsys, monkeypatch):
             run_optimization(tmp_path / f'invalid_{value}', fast_mode=value)
 
 
-def test_exported_patterns(tmp_path):
+def test_exported_files(tmp_path, capsys):
     mi.set_variant('llvm_ad_mono')
     run_optimization(tmp_path / 'result', n_steps=2, fast_mode=True)
-    # They are saved in the background
+    # They are written in the background, but all of them have to be complete at the end
+    assert "All files have been written" in capsys.readouterr().out.splitlines()[-1]
+    assert len(list((tmp_path / 'result' / 'patterns').iterdir())) == 40
     patterns = np.load(tmp_path / 'result' / 'patterns.npz')['patterns']
     normalized = np.load(tmp_path / 'result' / 'patterns_normalized_uint8.npz')['patterns']
     assert patterns.shape == normalized.shape == (40, 50, 60) and normalized.max() == 255
     assert np.abs(normalized - 255 * patterns / patterns.max()).max() <= 1
     image = np.array(mi.Bitmap(str(tmp_path / 'result' / 'patterns' / '0007.exr'))).squeeze()
     assert np.array_equal(image, patterns[7])
+    for name in ('final', 'target'):
+        # The slices are arranged in a grid
+        volume, image = np.load(tmp_path / 'result' / f'{name}.npy'), np.array(mi.Bitmap(str(tmp_path / 'result' / f'{name}.exr')))
+        assert np.array_equal(image[:volume.shape[1], :volume.shape[2]].squeeze(), volume[0].squeeze()) and volume.max() > 0
     assert (tmp_path / 'result' / 'histogram.png').stat().st_size > 10_000
+
+
+def test_failed_export(tmp_path, monkeypatch):
+    mi.set_variant('llvm_ad_mono')
+
+    def fail(*args, **kwargs):
+        raise OSError("No space left on device")
+
+    # An error in a background thread must not be ignored
+    monkeypatch.setitem(optimize.__globals__, 'save_npz', fail)
+    with pytest.raises(OSError, match="No space left"):
+        run_optimization(tmp_path / 'result', n_steps=1, fast_mode=True)

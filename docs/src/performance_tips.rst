@@ -53,18 +53,18 @@ Each row adds one option to the previous one. The quality is the same for all of
     * - \+ :ref:`transmission_only <performance_transmission_only>`
       - 42 s
       - 2.9x
-      - 47 s
+      - 46 s
     * - \+ :ref:`spp = 1 and regular_sampling <performance_spp>`
       - 6.7 s
       - 18x
-      - 10 s
+      - 9 s
     * - \+ :ref:`fast_mode <fast_mode>`
       - **0.9 s**
       - **130x**
-      - **4.4 s**
+      - **3.5 s**
 
 *Optimization* is the time of the calculations on the GPU. *Full command* is the time of ``drtvam --backend=cuda path/to/config.json``.
-The other 3.5 s hardly depend on the options above: the start of Python and Mitsuba, the preparation of each step on the CPU, the plots, and the export.
+The rest is only a few seconds: the start of Python and Mitsuba, the preparation of each step on the CPU, the plots, and the export.
 The first run is slower, because the GPU code is compiled once and then stored.
 
 For larger prints, the optimization dominates. The benchy with 400 x 400 x 400 voxels, 400 patterns with 400 x 400 pixels, and 40 steps:
