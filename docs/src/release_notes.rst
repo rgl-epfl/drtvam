@@ -9,9 +9,13 @@ Dr. TVAM 0.11.0
 ---------------
 *Unreleased*
 
-- Add a fast mode which is around 10x faster for collimated projectors and vials without scattering. It has to be enabled with the new option ``"fast_mode": true``, see :ref:`fast_mode`.
+- Add a fast mode which is around 10x faster for collimated projectors and vials without scattering. It has to be enabled with the new option ``"fast_mode": true``. See :ref:`fast_mode`.
+- Support Mitsuba 3.10. Before, the optimization failed because ``vertex_positions`` of a mesh has been renamed to ``positions``.
+- Since Mitsuba 3.10, ``mi.render`` returns the content of the film. Hence, call ``integrator.render(scene, spp=...)`` directly for the ``radon`` and the ``corner`` integrator, because their result is not a volume.
 - Fix rays which got stuck in one row of voxels, if they enter the volume exactly on a grid line.
 - ``true`` and ``false`` can be used for overrides in the command line, for example ``-Dfast_mode=true``. Before, ``false`` was interpreted as a non-empty string and hence as true.
+- Reorganize the :doc:`performance tips <performance_tips>`.
+- Add tests which compare the simulation with analytic results and with an independent ray tracer.
 
 Dr. TVAM 0.10.0
 ---------------

@@ -28,11 +28,11 @@ number of optimization steps and the output directory, we could run:
 
     drtvam path/to/config.json -Dn_steps=100 -Doutput=path/to/output
 
-This script will try to run on the GPU if possible, and fall back to the CPU if not. If you want to speficy a particular backend, you can use the ``--backend <backend>`` command-line option, where ``<backend>`` can either be ``llvm`` (CPU) or ``cuda`` (GPU). For example, to run on the CPU, you can use: 
+This script will try to run on the GPU if possible, and fall back to the CPU if not. If you want to specify a particular backend, you can use the ``--backend <backend>`` command-line option, where ``<backend>`` can either be ``cuda`` (NVIDIA GPU), ``metal`` (Apple Silicon GPU), or ``llvm`` (CPU). For example, to run on the CPU, you can use:
 
 .. code-block:: bash
 
-    drtvam path/to/config.json --backend llvm
+    drtvam --backend=llvm path/to/config.json
 
 Configuration syntax
 --------------------

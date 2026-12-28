@@ -10,7 +10,7 @@ import argparse
 
 from drtvam.geometry import geometries
 from drtvam.utils import save_img, save_vol, save_histogram, discretize, iou_loss, bhattacharyya_distance_coefficient
-from drtvam.utils import wasserstein_distance_volumes, calculate_absorbed_dose
+from drtvam.utils import wasserstein_distance_volumes, calculate_absorbed_dose, mesh_positions_key
 from drtvam.loss import losses
 from drtvam.lbfgs import LBFGS, LinearLBFGS
 from drtvam.integrators import fast
@@ -192,7 +192,8 @@ def optimize(config, patterns_fwd=None):
             'print_time': time,
             'transmission_only': transmission_only
         })
-        radon = mi.render(scene, integrator=radon_integrator, spp=config.get('spp_filter_radon', 4))
+        # `mi.render` returns the content of the film since Mitsuba 3.10, but this is not a volume
+        radon = radon_integrator.render(scene, spp=config.get('spp_filter_radon', 4))
 
         active_pixels = dr.compress(radon.array > 0.) + dr.opaque(mi.UInt32, 0) # Hack to get the result of compress to only use its actual size
         dr.eval(active_pixels)
@@ -214,7 +215,7 @@ def optimize(config, patterns_fwd=None):
             'type': 'corner',
             'regular_sampling': True,
         } | config['filter_corner'])
-        corner = mi.render(scene, integrator=corner_integrator, spp=1)
+        corner = corner_integrator.render(scene, spp=1)
 
         active_pixels = dr.compress(corner.array > 0.) + dr.opaque(mi.UInt32, 0) # Hack to get the result of compress to only use its actual size
         dr.eval(active_pixels)
@@ -236,7 +237,7 @@ def optimize(config, patterns_fwd=None):
 
     # If not using the surface-aware discretization, we don't need the target shape anymore, so we just move it far away
     if not surface_aware:
-        params['target.vertex_positions'] += 1e5
+        params[mesh_positions_key(params, 'target.')] += 1e5
         params.update()
 
     if "loss" not in config.keys():

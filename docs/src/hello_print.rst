@@ -42,7 +42,7 @@ Or on the CPU (not recommended):
 
 .. code-block:: bash
 
-    drtvam config.json --backend=llvm
+    drtvam --backend=llvm config.json
 
 
 Config file

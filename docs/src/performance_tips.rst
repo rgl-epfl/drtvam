@@ -20,7 +20,14 @@ A few options decide whether an optimization takes minutes or seconds. Which one
     * - Reflections cannot be ignored
       - ``"transmission_only": false``, and ``"filter_radon": true``
 
-Use an NVIDIA GPU (``--backend cuda``, the default) if possible. Depending on the parameters, it is 10x-100x faster than the CPU.
+Use an NVIDIA GPU if possible. Depending on the parameters, it is 10x-100x faster than the CPU. The GPU is the default, but you can also select the backend:
+
+.. code-block:: bash
+
+    # NVIDIA GPU (default)
+    drtvam --backend=cuda path/to/config.json
+    # CPU
+    drtvam --backend=llvm path/to/config.json
 
 Overview
 --------
@@ -56,7 +63,9 @@ Each row adds one option to the previous one. The quality is the same for all of
       - **130x**
       - **6 s**
 
-*Optimization* is the time of the calculations on the GPU. The *full command* also includes the start of Python, the compilation, and the export of the results.
+*Optimization* is the time of the calculations on the GPU. *Full command* is the time of ``drtvam --backend=cuda path/to/config.json``.
+The other 5 s do not depend on the options above. Most of it is the export: around 2 s for the histogram, and 1 s for the patterns.
+The rest is the start of Python and Mitsuba, and the preparation of each step on the CPU. The first run is slower, because the GPU code is compiled once and then stored.
 
 For larger prints, the optimization dominates. The benchy with 400 x 400 x 400 voxels, 400 patterns with 400 x 400 pixels, and 40 steps:
 
