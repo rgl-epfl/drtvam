@@ -11,6 +11,7 @@
 # documentation root, use os.path.abspath to make it absolute, like shown here.
 #
 import os
+import re
 #import sys
 #sys.path.insert(0, os.path.abspath('../../src/'))
 
@@ -24,9 +25,11 @@ copyright = '2024, Baptiste Nicolet, Felix Wechsler'
 author = 'Baptiste Nicolet, Felix Wechsler'
 
 # The full version, including alpha/beta/rc tags
-release = 'Dec. 2024'
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../pyproject.toml')) as f:
+    release = version = re.search(r'^version = "(.*)"', f.read(), re.MULTILINE).group(1)
 
-html_title = 'Dr.TVAM'
+# The version is shown in the sidebar, because the docs of several versions are online
+html_title = f'Dr.TVAM {release}'
 
 # -- General configuration ---------------------------------------------------
 

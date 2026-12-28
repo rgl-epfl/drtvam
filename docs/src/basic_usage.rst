@@ -1,203 +1,774 @@
 .. _basic_usage:
 
-Basic Usage
-===========
+Configuration file
+==================
 
-After installing Dr.TVAM, a ``drtvam`` command-line tool is available to run an
-optimization from a configuration file. You can download an :download:`example
-configuration file <resources/example_config.json>` with its associated
-:download:`target shape <resources/benchy.ply>` to get started.
-
-This configuration file is a JSON file that specifies the optical setup, and the
-optimization parameters, whose entries we outline below. After defining it,
-running the optimization is as simple as:
+Dr.TVAM is controlled by one JSON file. It describes the target, the vial with the resin, and the projector:
 
 .. code-block:: bash
 
     drtvam path/to/config.json
 
-This will run the optimization and save the results in the directory specified
-in the configuration file, or in the directory containing the configuration file
-if no output directory is specified.
+This page lists all options, so you can search it with Ctrl+F. Most of them have a default, and you only add what is different for your setup.
 
-Any entry in the JSON configuration file can be overridden by using the
-``-Dkey=value`` optional argument. For example, if we were to override the
-number of optimization steps and the output directory, we could run:
+- First time? Start with the :ref:`first print <hello_print>`.
+- For typical changes, for example another vial or a scattering resin, see :ref:`config_recipes`.
 
-.. code-block:: bash
+.. _config_minimal:
 
-    drtvam path/to/config.json -Dn_steps=100 -Doutput=path/to/output
+Minimal configuration
+---------------------
 
-This script will try to run on the GPU if possible, and fall back to the CPU if not. If you want to specify a particular backend, you can use the ``--backend <backend>`` command-line option, where ``<backend>`` can either be ``cuda`` (NVIDIA GPU), ``metal`` (Apple Silicon GPU), or ``llvm`` (CPU). For example, to run on the CPU, you can use:
+.. code-block:: json
 
-.. code-block:: bash
+    {
+        "target": {"filename": "benchy.ply", "size": 4},
+        "vial": {
+            "r_int": 7,
+            "r_ext": 8,
+            "medium": {"ior": 1.4849, "extinction": 0.054}
+        },
+        "projector": {"pixel_size": 0.02}
+    }
 
-    drtvam --backend=llvm path/to/config.json
+All lengths are in mm, and the extinction is in 1/mm. You can also use another unit of length, if it is the same everywhere.
+To try it, download the :download:`benchy <resources/benchy.ply>`.
 
-Configuration syntax
---------------------
-The JSON configuration must contain a number of dictionary entries, specifying
-various aspects of the optimization:
+These values describe your object, your resin and your printer. They have **no default**, because a wrong value leads to patterns which look good in the
+simulation, but fail in the print:
 
 .. list-table::
-    :widths: 10 10 80
+    :widths: 34 66
+    :header-rows: 1
+
+    * - Required
+      - Why
+    * - ``target.filename``, ``target.size``
+      - The object, and the length of its longest side. ``size`` is not needed with ``"scale_and_center": false``.
+    * - ``vial.r_int``, ``vial.r_ext``
+      - The surfaces of the vial refract the light. Other :ref:`types of vials <config_vial>` need other dimensions.
+    * - ``vial.medium.ior``
+      - Refractive index of the resin, for the refraction. Not needed for an ``index_matched`` vial.
+    * - ``vial.medium.extinction``
+      - It determines how fast the light gets weaker in the resin.
+    * - ``projector.pixel_size``
+      - Size of a pixel at the vial. It determines the size of the printed object.
+    * - ``aperture_radius``, ``focus_distance`` and ``distance`` of the projector
+      - Only for the projectors ``lens`` and ``telecentric``, see :ref:`config_projector`.
+    * - ``print_time``, ``diffusion_coefficient`` and ``number_time_steps``
+      - Only for the :ref:`physical model <config_physical_model>` ``inhibitor_diffusion``.
+
+If something is missing, Dr.TVAM stops and lists all missing values:
+
+.. code-block:: text
+
+    ValueError: The configuration is not complete. Please add
+      - 'vial.r_ext': outer radius of the vial
+      - 'projector.pixel_size': size of a pixel at the vial
+
+.. warning::
+
+    Check the spelling of optional entries. An unknown entry is an error in ``projector``, ``sensor`` and ``optimizer``, but it is ignored without any message
+    at the top level and in ``target``, ``vial`` and ``loss``.
+
+.. _config_command_line:
+
+Command line
+------------
+
+.. list-table::
+    :widths: 40 60
+    :header-rows: 1
+
+    * - Command
+      - Description
+    * - ``drtvam config.json``
+      - Optimize the patterns, and save them with the simulated dose.
+    * - ``-Dkey=value``
+      - Change or add one entry of the configuration. Can be used several times.
+    * - ``--backend=cuda``
+      - ``cuda`` (NVIDIA GPU, default), ``metal`` (Apple Silicon GPU) or ``llvm`` (CPU). Without an NVIDIA GPU, you have to choose one of the others.
+    * - ``--forward_mode --patterns=patterns.npz``
+      - Only simulate existing patterns, without an optimization. See :ref:`forward_projection`.
+    * - ``--help``
+      - List all options.
+
+``-D`` is useful to test values without another file. Nested entries are separated by dots, and it does not matter if they are in the file or not:
+
+.. code-block:: bash
+
+    drtvam config.json -Dn_steps=100 -Dloss.tl=0.7 -Dfast_mode=false -Doutput=results/test_1
+
+A value can be a number, ``true``, ``false`` or a text. Lists and dictionaries, for example ``occlusions``, have to be in the file.
+
+**Output directory:** ``output`` is the folder for the results. The default is the folder of the configuration file. Existing results are replaced, so use
+another ``output`` for each run which you want to keep. See :ref:`hello_print` for a description of the files.
+
+**opt_config.json:** this file in the output directory contains the configuration, including the changes with ``-D`` and the most important defaults, e.g. the size of
+the sensor. Keep it together with the patterns to be able to repeat the optimization.
+
+**Paths:** the meshes (``*.ply``, ``*.obj``) are relative to the configuration file. ``output``, ``projector.patterns`` and ``inhibitor_init`` are relative to the
+folder in which you run the command.
+
+.. _config_target:
+
+Target
+------
+The object, in the section ``target``.
+
+.. list-table::
+    :widths: 22 14 18 46
     :header-rows: 1
 
     * - Key
       - Type
+      - Default
       - Description
-    
-    * - ``vial``
-      - Dictionary
-      - Contains parameters relative to the resin and its container. See the
-        :ref:`vial` section for more details.
-    
-    * - ``projector``
-      - Dictionary
-      - Contains parameters relative to the projection system. See the
-        :ref:`projector` section for more details.
-    
-    * - ``sensor``
-      - Dictionary
-      - Contains parameters relative to the sensor, which defines where the
-        absporption measurements are taken. See the :ref:`sensor` section for
-        more details. In particular, one can specify the resolution of the
-        sensor in the nested ``film`` dictionary, and the scale of the sensor in
-        each dimension in the ``scalex``, ``scaley`` and ``scalez`` entries. The
-        sensor is a 3D grid centered at the origin, originally spanning from
-        -0.5 to 0.5 in each dimension. The scale parameters allow to stretch the
-        sensor in each dimension.
-    
-    * - ``target`` 
-      - Dictionary
-      - Contains the path to the target shape (e.g. ``"filename": "boat.ply"``), 
-        in PLY or OBJ format, as well as
-        its size (e.g. ``"size": 4.0``) along its largest axis. 
-        The shape will be centered  at the
-        origin and scaled such that its size in the largest dimension is equal
-        to the specified size. The target shape is used to compute the target
-        absorption map. If this dict contains the entries ``"box_center_x": 2``, 
-        ``"box_center_y": 3``, and ``"box_center_z": 4``, the target shape box 
-        will be centered at the coordinates ``(2, 3, 4)`` after the target
-        has been scaled to ``size``.
-        If ``scale_and_center`` is set to ``false``, the target shape will not be
-        scaled and centered, by default it is set to ``true``.
+    * - ``filename``
+      - text
+      - **required**
+      - Path to the mesh, a ``.ply`` or ``.obj`` file.
+    * - ``size``
+      - length
+      - **required**
+      - Length of the longest side after scaling. Not needed if ``scale_and_center`` is ``false``.
+    * - ``box_center_x``, ``box_center_y``, ``box_center_z``
+      - length
+      - 0
+      - Position of the center of the object (of its bounding box), after it has been scaled to ``size``. The point (0, 0, 0) is the center of the vial, and z is the
+        axis of rotation.
+    * - ``scale_and_center``
+      - bool
+      - ``true``
+      - ``false``: use the size and the position of the mesh as they are in the file. ``size`` and ``box_center_*`` are ignored.
 
-Other entries are optional:
+.. _config_vial:
+
+Vial and resin
+--------------
+The container, in the section ``vial``. All types are described in :doc:`plugin_reference/container`.
 
 .. list-table::
-    :widths: 10 10 80
+    :widths: 22 14 18 46
     :header-rows: 1
 
     * - Key
       - Type
+      - Default
       - Description
-    
-    *  - ``loss``
-       - Dictionary
-       - Which loss should be used, with the syntax ``'type': 'loss_name'``,
-         along with key-value pairs for each additional parameter for the chosen
-         loss function. See the :ref:`loss` section for the available losses. If
-         not specified, the default loss is the thresholded loss from Wechsler
-         et al. `[2024]
-         <https://opg.optica.org/oe/fulltext.cfm?uri=oe-32-8-14705&id=548744>`_.
+    * - ``type``
+      - text
+      - ``"cylindrical"``
+      - ``cylindrical``, ``index_matched``, ``square``, ``double_cylindrical`` or ``custom``.
+    * - ``r_int``, ``r_ext``
+      - length
+      - **required**
+      - ``cylindrical``: inner and outer radius.
+    * - ``r``
+      - length
+      - **required**
+      - ``index_matched``: radius of the resin.
+    * - ``w_int``, ``w_ext``
+      - length
+      - **required**
+      - ``square``: inner and outer width.
+    * - ``r_int_outer``, ``r_ext_outer``, ``r_int_inner``, ``r_ext_inner``
+      - length
+      - **required**
+      - ``double_cylindrical``: inner and outer radius of the outer vial, and of the inner vial.
+    * - ``ior_inside_inner``
+      - number
+      - **required**
+      - ``double_cylindrical``: refractive index inside of the inner vial.
+    * - ``filename_vial_outer``, ``filename_vial_inner``
+      - text
+      - **required**
+      - ``custom``: ``.ply`` meshes of the outer and of the inner surface. They are not scaled or moved.
+    * - ``ior``
+      - number
+      - 1.5 (glass)
+      - Refractive index of the vial (``cylindrical``, ``square`` and ``custom``).
+    * - ``ior_outer``, ``ior_inner``
+      - number
+      - 1.5 (glass)
+      - ``double_cylindrical``: refractive indices of the outer and the inner vial.
+    * - ``ior_surrounding``
+      - number
+      - 1.0 (air)
+      - Refractive index around the vial, for example of an index matching bath.
+    * - ``height``
+      - length
+      - 40, ``square``: 100
+      - Height of the vial, centered at z = 0. Not for ``custom``.
+    * - ``medium``
+      - section
+      - **required**
+      - The resin, see below.
+    * - ``occlusions``
+      - list
+      - none
+      - Objects in the resin, see below.
 
-    *  - ``optimizer``
-       - Dictionary
-       - Contains the choice of optimizer. Defaults to linear L-BFGS.
+**Resin**, in the section ``vial.medium``:
 
-    *  - ``n_steps``
-       - ``int``
-       - The number of optimization steps. Defaults to 40.
+.. list-table::
+    :widths: 22 14 18 46
+    :header-rows: 1
 
-    *  - ``spp``
-       - ``int``
-       - How many light paths are drawn per projector pixel in the forward
-         evaluation of the model. Defaults to 4.
+    * - Key
+      - Type
+      - Default
+      - Description
+    * - ``ior``
+      - number
+      - **required**
+      - Refractive index. It has no influence for ``index_matched``, where it is optional.
+    * - ``extinction``
+      - 1/length
+      - **required**
+      - Extinction coefficient, the sum of absorption and scattering (natural logarithm, so ln(10) times the absorbance per length).
+    * - ``albedo``
+      - 0 to 1
+      - 0
+      - Scattering divided by extinction. 0 means that the resin only absorbs.
+    * - ``phase``
+      - section
+      - none
+      - Angular distribution of the scattered light, for example ``{"type": "hg", "g": 0.9}``. **Required if** ``albedo`` **is larger than 0.**
 
-    *  - ``spp_grad``
-       - ``int``
-       - How many light paths are drawn per projector pixel in the
-         backpropagation of the model. Defaults to ``spp``.
+**Objects in the resin**: ``vial.occlusions`` is a list, and each entry has these options:
 
-    *  - ``spp_ref``
-       - ``int``
-       - How many light paths are drawn per projector pixel when evaluating the
-         final results. Defaults to 16.
+.. list-table::
+    :widths: 22 14 18 46
+    :header-rows: 1
 
-    *  - ``max_depth``
-       - ``int``
-       - Maximum number of scattering events (surface or medium) computed before
-         ending a path. For purely absorptive media, a value of 3 is often
-         sufficient. Defaults to 6.
+    * - Key
+      - Type
+      - Default
+      - Description
+    * - ``filename``
+      - text
+      - **required**
+      - ``.ply`` mesh. It is not scaled or moved, (0, 0, 0) is the center of the vial.
+    * - ``bsdf``
+      - section
+      - black
+      - Material of the surface. By default, the object absorbs all light. See :ref:`occlusions` for a transparent object.
+    * - ``face_normals``
+      - bool
+      - ``true``
+      - Use flat triangles. ``false``: interpolate the normals of the vertices, for smooth surfaces like a lens.
 
-    *  - ``max_depth_ref``
-       - ``int``
-       - Same as ``max_depth`` but for final rendering
+.. _config_projector:
 
-    *  - ``rr_depth``
-       - ``int``
-       - Light paths can be ended stochastically using "Russian Roulette" after
-         this depth. Defaults to 6, i.e. it is disabled by default.
+Projector
+---------
+The projector and its rotation, in the section ``projector``. See :ref:`projector` for all details.
 
-    *  - ``rr_depth_ref``
-       - ``int``
-       - Same as ``rr_depth`` but for final rendering
+.. list-table::
+    :widths: 22 14 18 46
+    :header-rows: 1
 
-    *  - ``time``
-       - ``float``
-       - Print duration, in seconds. This defines the total exposure time.
-         Defaults to 1 sec.
+    * - Key
+      - Type
+      - Default
+      - Description
+    * - ``type``
+      - text
+      - ``"collimated"``
+      - ``collimated`` (parallel rays, e.g. a laser), ``telecentric`` (parallel, but blurred out of the focus) or ``lens`` (perspective).
+    * - ``pixel_size``
+      - length
+      - **required**
+      - Size of a pixel at the vial, for ``lens`` in the focal plane.
+    * - ``n_patterns``
+      - int
+      - 400
+      - Number of patterns for one rotation of 360 degrees.
+    * - ``resx``, ``resy``
+      - int
+      - 400
+      - Number of pixels in the horizontal and in the vertical direction (along the axis of rotation).
+    * - ``cropx``, ``cropy``
+      - int
+      - ``resx``, ``resy``
+      - Only optimize a rectangle with this number of pixels. The saved patterns still have the full size.
+    * - ``crop_offset_x``, ``crop_offset_y``
+      - int
+      - 0
+      - Position of the top left corner of this rectangle, in pixels.
+    * - ``max_pattern_value``
+      - number
+      - no limit
+      - Largest allowed value of a pixel. A lower value leads to brighter patterns after normalization, and hence to a shorter print. See
+        :ref:`sparsity_tips`.
+    * - ``motion``
+      - text
+      - ``"circular"``
+      - Rotation around z. This is the only motion.
+    * - ``clockwise``
+      - bool
+      - ``false``
+      - Direction in which the projector moves around the vial, seen from above. The vial rotates in the opposite direction.
+    * - ``tilt``
+      - number
+      - 0
+      - Has no effect at the moment.
+    * - ``distance``
+      - length
+      - automatic: outside of the vial
+      - Distance to the axis of rotation. It has no influence for ``collimated``, as long as it is outside of the vial. **Required** for ``lens`` and
+        ``telecentric``.
+    * - ``aperture_radius``
+      - length
+      - **required**
+      - Only for ``lens`` and ``telecentric``: radius of the aperture. A larger one causes more blur out of the focus.
+    * - ``focus_distance``
+      - length
+      - **required**
+      - Only for ``lens`` and ``telecentric``: distance from the projector to the focal plane. If it is equal to ``distance``, the focus is at the axis of
+        rotation (without refraction).
+    * - ``fov``
+      - degrees
+      - from ``pixel_size``
+      - Only for ``lens``: horizontal field of view, can be used instead of ``pixel_size``. We recommend ``pixel_size``.
+    * - ``patterns``
+      - text
+      - all pixels are 0
+      - Start the optimization with these patterns: a ``.npz`` or ``.npy`` file, or a folder with ``.exr`` files. ``n_patterns``, ``resx``, ``resy`` and the
+        crop are ignored. Do not combine it with ``filter_radon`` or ``filter_corner``, because both reset the patterns to 0.
+    * - ``filter_nonzero``
+      - bool
+      - ``false``
+      - Only together with ``patterns``: pixels which are 0 in the file are never used.
 
-    *  - ``progressive``
-       - ``bool``
-       - When optimizing patterns for a scattering medium, it is useful to run
-         the first few iterations with scattering disabled, and then enable it.
-         This flag enables this option. Defaults to False.
+.. _config_sensor:
 
-    *  - ``surface_aware``
-       - ``bool``
-       - Determines whether our surface-aware discretization should be used, or
-         a simple discretization to a binary occupancy grid instead. Defaults to
-         False.
+Sensor
+------
+The volume in which the dose is calculated, in the section ``sensor``. Everything is optional. By default,
 
-    *  - ``filter_radon``
-       - ``bool``
-       - If enabled, the Radon transform of the target object will first be
-         computed, and then all projector pixels where it has value 0 will be
-         disabled. This can significantly speed up the optimization for objects
-         not covering the entire projection surface. Defaults to False.
+- the voxels are as large as the pixels,
+- the volume is 10% larger than the target in each direction (more for ``inhibitor_diffusion``, see :ref:`oxygen_diffusion`),
+- the number of voxels is even, and the center is always on the axis of rotation. Hence, the volume is larger if you move the target with ``box_center_*``.
 
-    *  - ``transmission_only``
-       - ``bool``
-       - If enabled, reflections at the interfaces of the vial are ignored.
-         Defaults to True.
+The size is printed at the start:
 
-    *  - ``regular_sampling``
-       - ``bool``
-       - If enabled, a single light path starts from the center of each projector
-         pixel, and ``spp`` is ignored. Otherwise, the light paths start from
-         random positions within the pixels. Defaults to False.
+.. code-block:: text
 
-    *  - ``fast_mode``
-       - ``bool``
-       - If enabled, a much faster implementation for collimated projectors and
-         vials without scattering is used. It sets ``spp``, ``spp_ref`` and
-         ``spp_grad`` to 1, and enables ``regular_sampling`` and
-         ``transmission_only``. There is an error if the setup is not
-         compatible, see :ref:`fast_mode`. Defaults to False.
+    Automatic size of 'sensor': 114 x 176 x 220 voxels, 2.28 x 3.52 x 4.4
 
-    *  - ``output``
-       - ``str``
-       - The output directory where the results will be saved. If not specified,
-         the results will be saved in the directory containing this file.
+.. list-table::
+    :widths: 22 14 18 46
+    :header-rows: 1
+
+    * - Key
+      - Type
+      - Default
+      - Description
+    * - ``type``
+      - text
+      - ``"dda"``
+      - ``dda`` (exact, recommended), ``ratio`` or ``delta`` (only for scattering). See :ref:`sensor`.
+    * - ``scalex``, ``scaley``, ``scalez``
+      - length
+      - automatic
+      - Size of the volume. If only ``film.resx`` is given, ``scalex`` is ``resx * pixel_size``.
+    * - ``majorant``
+      - 1/length
+      - **required**
+      - Only for ``ratio``: has to be larger than the extinction of the resin.
+    * - ``film.resx``, ``film.resy``, ``film.resz``
+      - int
+      - automatic
+      - Number of voxels. If only ``scalex`` is given, ``resx`` is ``scalex / pixel_size``, rounded to an even number.
+    * - ``film.surface_aware``
+      - bool
+      - ``false``
+      - Calculate the dose inside and outside of the object separately in each voxel, see :ref:`film`. It needs a ``final_sensor``. This is an option of
+        ``film``, and it is ignored at the top level of the file.
+    * - ``film.type``
+      - text
+      - ``"vfilm"``
+      - This is the only type.
+
+``film`` is a section within ``sensor``:
+
+.. code-block:: json
+
+    "sensor": {
+        "scalex": 4,
+        "scaley": 4,
+        "scalez": 5,
+        "film": {"resx": 200, "resy": 200, "resz": 250}
+    }
+
+The voxels never become larger automatically. For larger voxels, specify both the size and the number of voxels, see :ref:`recipe_resolution`.
+
+**final_sensor** is a second volume with the same options and defaults. If it exists, it is used for the final dose, the histogram and the metrics.
+``"final_sensor": {}`` is enough.
+
+.. _config_loss:
+
+Loss
+----
+The goal of the optimization, in the section ``loss``. A dose of 1 is the maximum for the object.
+
+.. list-table::
+    :widths: 22 14 18 46
+    :header-rows: 1
+
+    * - Key
+      - Type
+      - Default
+      - Description
+    * - ``type``
+      - text
+      - ``"threshold"``
+      - ``threshold``, ``l2`` or ``threshold_inhibitor`` (default if there is a ``physical_model``). See :ref:`loss`.
+    * - ``tl``
+      - number
+      - 0.8
+      - ``threshold``: the dose outside of the object should be lower than this value.
+    * - ``tu``
+      - number
+      - 0.95
+      - ``threshold``: the dose of the object should be higher than this value. Must be larger than ``tl``.
+    * - ``weight_object``, ``weight_void``, ``weight_limit``
+      - number
+      - 1
+      - Weights for the object, for the volume outside, and for doses above 1 in the object.
+    * - ``K``
+      - int
+      - 2
+      - Exponent of the error.
+    * - ``tp``, ``top``, ``tinhibitor``
+      - number
+      - 0.1, 0.2, 0.2
+      - ``threshold_inhibitor``: thresholds for the polymerization, for too much polymerization, and for the inhibitor. See :ref:`oxygen_inhibition`.
+    * - ``reduction``
+      - text
+      - ``"sum"``
+      - ``sum`` or ``mean`` of all voxels.
+    * - ``weight_sparsity``
+      - number
+      - 0
+      - Deprecated, use ``projector.max_pattern_value``.
+    * - ``M``
+      - int
+      - 4
+      - Exponent for ``weight_sparsity``.
+
+.. _config_optimizer:
+
+Optimizer
+---------
+The section ``optimizer``. The default is good for almost all cases. See :ref:`optimizer`.
+
+.. list-table::
+    :widths: 22 14 18 46
+    :header-rows: 1
+
+    * - Key
+      - Type
+      - Default
+      - Description
+    * - ``type``
+      - text
+      - ``"linear_lbfgs"``
+      - ``linear_lbfgs``, ``lbfgs`` (slower), ``adam`` or ``sgd``.
+    * - ``m``
+      - int
+      - 5
+      - ``linear_lbfgs`` and ``lbfgs``: number of previous steps in the history. A lower value needs less memory.
+    * - ``search_it``
+      - int
+      - 20
+      - ``linear_lbfgs`` and ``lbfgs``: maximum number of iterations of the line search.
+    * - ``init_alpha``
+      - number
+      - 1
+      - ``linear_lbfgs`` and ``lbfgs``: first step size of the line search. The default is 10 if ``wolfe`` is ``true``.
+    * - ``wolfe``
+      - bool
+      - ``false``
+      - ``lbfgs``: use the Wolfe conditions in the line search.
+    * - ``lr``
+      - number
+      - **required**
+      - ``adam`` and ``sgd``: step size. The other parameters of these optimizers are in the
+        `documentation of Mitsuba <https://mitsuba.readthedocs.io/en/latest/src/api_reference.html#mitsuba.ad.Adam>`_.
+
+.. _config_general:
+
+General options
+---------------
+These are not in a section, but at the top level of the file.
+
+**Speed and accuracy**
+
+.. list-table::
+    :widths: 22 14 18 46
+    :header-rows: 1
+
+    * - Key
+      - Type
+      - Default
+      - Description
+    * - ``n_steps``
+      - int
+      - 40
+      - Number of steps of the optimization.
+    * - ``fast_mode``
+      - bool
+      - automatic
+      - Much faster method for collimated projectors without scattering, see :ref:`fast_mode`. By default, it is used if the setup is
+        compatible, the pixels fit to the voxels, and the options below do not ask for something else. ``true``: stop with an error if it cannot be used. ``false``:
+        never use it.
+    * - ``filter_radon``
+      - bool
+      - ``false``
+      - Disable all pixels whose rays never hit the target. **Recommended for large prints**, because it needs less time and memory. See
+        :ref:`performance_filter_radon`.
+    * - ``spp_filter_radon``
+      - int
+      - 4
+      - Number of rays per pixel to find these pixels.
+    * - ``filter_corner``
+      - section
+      - none
+      - Disable the pixels which hit the corners of a square vial, see :ref:`below <config_filter_corner>`.
+    * - ``spp``
+      - int
+      - 4, fast mode: 1
+      - Number of rays per pixel for the dose during the optimization.
+    * - ``spp_grad``
+      - int
+      - ``spp``
+      - Number of rays per pixel for the gradient.
+    * - ``spp_ref``
+      - int
+      - 16, fast mode: 1
+      - Number of rays per pixel for the final dose.
+    * - ``regular_sampling``
+      - bool
+      - ``false``, fast mode: ``true``
+      - Use one ray from the center of each pixel instead of random positions. ``spp``, ``spp_grad`` and ``spp_ref`` are ignored. See :ref:`regular_sampling`.
+    * - ``transmission_only``
+      - bool
+      - ``true``
+      - Ignore the light which is reflected by the surfaces of the vial.
+    * - ``max_depth``
+      - int
+      - 6, ``double_cylindrical``: 8
+      - Maximum number of events of a ray, where an event is a surface or a scattering event. Without scattering, 3 is sufficient for a single vial.
+        ``double_cylindrical`` needs at least 7, because the ray passes 6 surfaces before it reaches the resin behind the inner vial. -1: no limit.
+    * - ``max_depth_ref``
+      - int
+      - 16
+      - The same for the final dose.
+    * - ``rr_depth``
+      - int
+      - 6, ``double_cylindrical``: ``max_depth``
+      - After this number of events, weak rays can be stopped randomly ("Russian roulette"). It is disabled if it is not smaller than ``max_depth``.
+    * - ``rr_depth_ref``
+      - int
+      - 8
+      - The same for the final dose.
+    * - ``progressive``
+      - bool
+      - ``false``
+      - For scattering resins: only use 3 events per ray for the first 5 steps, so the first steps ignore almost all of the scattering.
+
+**Physics and output**
+
+.. list-table::
+    :widths: 22 14 18 46
+    :header-rows: 1
+
+    * - Key
+      - Type
+      - Default
+      - Description
+    * - ``time``
+      - seconds
+      - 1
+      - Exposure time. It only scales the values of the patterns: twice the time needs half of the intensity.
+    * - ``final_sensor``
+      - section
+      - ``sensor``
+      - Another volume for the final dose, see :ref:`config_sensor`.
+    * - ``physical_model``
+      - section
+      - none
+      - Include an inhibitor like oxygen, see :ref:`below <config_physical_model>`.
+    * - ``print_time``
+      - seconds
+      - none
+      - Duration of the print for the diffusion of the inhibitor. **Required** for ``inhibitor_diffusion``, and only used there.
+    * - ``psf_analysis``
+      - list
+      - none
+      - Only trace the light of single pixels instead of an optimization, see :ref:`below <config_psf_analysis>`.
+    * - ``export_wasserstein_distance``
+      - bool
+      - ``false``
+      - Also save the Wasserstein distance between the doses of the object and the volume outside in ``output_metrics.json``. This is slow for large volumes.
+    * - ``output``
+      - text
+      - folder of the config
+      - Folder for all results. It is created if it does not exist.
+
+.. _config_filter_corner:
+
+filter_corner
+~~~~~~~~~~~~~
+The corners of a real square vial are round, so light which hits them is not predictable. This option does not use the pixels whose rays hit the vial close to a
+corner. Pixels which do not hit the vial are also disabled.
+
+.. code-block:: json
+
+    "filter_corner": {"dist": 6, "radius": 0.2}
+
+- ``dist`` (length, **required**): the corners are at x = ±\ ``dist`` and y = ±\ ``dist``. Use half of ``w_ext``.
+- ``radius`` (length, default 0.1): all rays which hit the vial closer to the corner than this distance are not used.
+
+.. _config_physical_model:
+
+physical_model
+~~~~~~~~~~~~~~
+By default, the dose is the absorbed light. A physical model calculates the polymerization from the light and an inhibitor. See :ref:`oxygen_inhibition`.
+
+.. list-table::
+    :widths: 22 14 18 46
+    :header-rows: 1
+
+    * - Key
+      - Type
+      - Default
+      - Description
+    * - ``type``
+      - text
+      - **required**
+      - ``inhibitor``, or ``inhibitor_diffusion`` which includes the diffusion of the inhibitor.
+    * - ``diffusion_coefficient``
+      - length²/s
+      - **required**
+      - ``inhibitor_diffusion``: diffusion coefficient of the inhibitor.
+    * - ``number_time_steps``
+      - int
+      - **required**
+      - ``inhibitor_diffusion``: number of time steps for the diffusion.
+    * - ``inhibitor_init``
+      - text
+      - 1 everywhere
+      - ``.npy`` file with the concentration at the start, as an array of the shape (``resz``, ``resy``, ``resx``, 1) of the sensor.
+
+It cannot be combined with ``surface_aware``, and a ``final_sensor`` needs the same number of voxels as the ``sensor``.
+
+.. _config_psf_analysis:
+
+psf_analysis
+~~~~~~~~~~~~
+This is a list of pixels. Their light is simulated and saved in ``final.exr``. There is no optimization. It is useful to calibrate a projector, see
+:ref:`projector_calibration`.
+
+.. code-block:: json
+
+    "psf_analysis": [
+        {"x": 200, "y": 200, "index_pattern": 0, "intensity": 1.0},
+        {"x": 300, "y": 200, "index_pattern": 0, "intensity": 1.0}
+    ]
+
+All four entries are **required**: ``x`` and ``y`` are the column and the row of the pixel, ``index_pattern`` is the number of the pattern (all of them start at 0), and
+``intensity`` is the value of the pixel.
+
+.. _config_complete:
+
+Complete example
+----------------
+This is the minimal configuration with all common options written out. All values are the defaults, except for ``filter_radon``, so the result is practically the same.
+
+.. code-block:: json
+
+    {
+        "target": {
+            "filename": "benchy.ply",
+            "size": 4.0,
+            "box_center_x": 0,
+            "box_center_y": 0,
+            "box_center_z": 0,
+            "scale_and_center": true
+        },
+        "vial": {
+            "type": "cylindrical",
+            "r_int": 7,
+            "r_ext": 8,
+            "height": 40,
+            "ior": 1.5,
+            "ior_surrounding": 1.0,
+            "medium": {
+                "ior": 1.4849,
+                "extinction": 0.054,
+                "albedo": 0.0
+            }
+        },
+        "projector": {
+            "type": "collimated",
+            "n_patterns": 400,
+            "resx": 400,
+            "resy": 400,
+            "pixel_size": 0.02,
+            "motion": "circular",
+            "clockwise": false,
+            "distance": 20
+        },
+        "sensor": {
+            "type": "dda",
+            "scalex": 2.28,
+            "scaley": 3.52,
+            "scalez": 4.4,
+            "film": {
+                "type": "vfilm",
+                "resx": 114,
+                "resy": 176,
+                "resz": 220,
+                "surface_aware": false
+            }
+        },
+        "loss": {
+            "type": "threshold",
+            "tl": 0.8,
+            "tu": 0.95,
+            "K": 2,
+            "weight_object": 1,
+            "weight_void": 1,
+            "weight_limit": 1
+        },
+        "optimizer": {
+            "type": "linear_lbfgs",
+            "m": 5
+        },
+        "n_steps": 40,
+        "fast_mode": true,
+        "filter_radon": true,
+        "transmission_only": true,
+        "max_depth": 6,
+        "time": 1.0
+    }
+
+- **target:** the longest side of the benchy is 4 mm, and its center is the center of the vial.
+- **vial:** a glass vial in air, with a resin which only absorbs light.
+- **projector:** 400 patterns with 400 x 400 pixels. The image is 400 * 0.02 mm = 8 mm wide.
+- **sensor:** the voxels have a size of 2.28 mm / 114 = 0.02 mm, the same as the pixels.
+- **loss:** the dose is above 0.95 in the object, and below 0.8 outside of it.
+- **fast_mode:** there is one ray per pixel, so ``spp`` and ``regular_sampling`` are not needed.
+
+You can download the :download:`minimal configuration <resources/example_config.json>`, and another :download:`complete example <resources/example_config_full.json>` of the
+same print, with 100 patterns, 30 steps, and a cube of 200 x 200 x 200 voxels.
 
 Limitations
 -----------
 
-This command-line interface is meant to be a simple way to run an optimization,
-and therefore allows limited flexibility regarding the possible optimizations.
-For more advanced usage, we recommend setting your own optimization pipeline
-using the Python API directly. Please refer to the :ref:`tutorials` section for
-more information.
-
+The command line is a simple way to run an optimization, so it only supports the options on this page. For more advanced usage, use the Python API and write your
+own optimization. See the :ref:`tutorials` section.

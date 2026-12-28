@@ -26,7 +26,10 @@ How to make a new release?
 10. Run the GHA "Build Python Wheels" with option "1".
 
 11. Check that the new version is available on
-    `readthedocs <https://drtvam.readthedocs.io/en/latest/>`__.
+    `readthedocs <https://drtvam.readthedocs.io/en/latest/>`__. The docs of each version are only online if its tag is
+    active in the `dashboard <https://app.readthedocs.org/dashboard/drtvam/>`__. This can be automated once for all new
+    tags: *Settings* > *Automation rules* > *Add rule*, with the match *SemVer versions*, the version type *Tag*, and the
+    action *Activate version*.
 
 12. Create a `release on GitHub <https://github.com/rgl-epfl/drtvam/releases/new>`__
     from the tag created at step 10. The changelog can be copied from step 2.

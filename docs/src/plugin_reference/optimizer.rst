@@ -33,7 +33,33 @@ Mitsuba 3 provides the following optimizers:
 * `SGD <https://mitsuba.readthedocs.io/en/latest/src/api_reference.html#mitsuba.ad.SGD>`_
 * `Adam <https://mitsuba.readthedocs.io/en/latest/src/api_reference.html#mitsuba.ad.Adam>`_
 
-Additionally, we provide two variants of the L-BFGS optimizer:
+Both require the step size ``lr``.
+
+Additionally, we provide two variants of the L-BFGS optimizer. They determine the
+step size with a line search, so ``lr`` is not used.
+
+In the configuration file, the optimizer and its parameters are in the section
+``optimizer``. The default is ``linear_lbfgs``, and the functions
+``line_search_fn``, ``render_fn`` and ``loss_fn`` are created automatically:
+
+.. code-block:: json
+
+    "optimizer": {"type": "linear_lbfgs", "m": 5}
+
+.. list-table::
+    :widths: 30 70
+    :header-rows: 1
+
+    * - ``type``
+      - Optimizer
+    * - ``linear_lbfgs``
+      - Linear L-BFGS (default)
+    * - ``lbfgs``
+      - L-BFGS
+    * - ``adam``
+      - Adam, for example ``{"type": "adam", "lr": 0.05}``
+    * - ``sgd``
+      - SGD
 
 L-BFGS (``LBFGS``)
 ------------------
@@ -42,24 +68,27 @@ This optimizer implements the classic limited-memory version of the BFGS
 algorithm. It is a quasi-Newton method that approximates the Hessian matrix of
 the loss function using past gradients.
 
-The following additional parameters should be provided:
+It takes the following parameters:
 
 .. list-table::
-    :widths: 10 10 80
+    :widths: 18 14 18 50
     :header-rows: 1
 
     * - Key
       - Type
+      - Default
       - Description
 
     * - ``m``
       - ``int``
-      - The number of past gradients to store. Typical values aare between 5 and
+      - 5
+      - The number of past gradients to store. Typical values are between 5 and
         10. A higher value will require more memory, as more gradients are
-        stored, which can be prohibitive for large problems. Defaults to 5.
+        stored, which can be prohibitive for large problems.
 
     * - ``line_search_fn``
       - function
+      - **required**
       - The L-BFGS update determines the step size by performing a backtracking
         line search, which evaluates the loss for varying step sizes until one
         satisfying the `Wolfe conditions
@@ -69,22 +98,24 @@ The following additional parameters should be provided:
 
     * - ``wolfe``
       - ``bool``
+      - ``False``
       - Whether to use the Wolfe conditions for the line search or only the
-        simpler Armijo rule. Defaults to False (i.e. Armijo rule).
+        simpler Armijo rule.
 
     * - ``search_it``
       - ``int``
-      - The maximum number of iterations for the line search. Defaults to 20.
+      - 20
+      - The maximum number of iterations for the line search.
 
     * - ``init_alpha``
       - ``float``
+      - 1, or 10 with ``wolfe``
       - The initial step size of the backtracking line search. It is halved
-        until the line search conditions are satisfied. Defaults to 10 if
-        ``wolfe`` is True, and 1 otherwise.
+        until the line search conditions are satisfied.
 
 
-Linear L-BFGS (``Linear LBFGS``)
---------------------------------
+Linear L-BFGS (``LinearLBFGS``)
+-------------------------------
 
 The main use case of Dr.TVAM is to optimize patterns for printing. In that case,
 the forward model is linear with respects to the patterns, which enables a nice
@@ -98,24 +129,27 @@ we only need to compute it once for the search direction :math:`d`:
 Then, only the loss function :math:`\mathcal{L}` needs to be evaluated at each
 line search step, which is much faster than evaluating the full forward model.
 
-This optimizer requires the following additional parameters:
+It takes the following parameters:
 
 .. list-table::
-    :widths: 10 10 80
+    :widths: 18 14 18 50
     :header-rows: 1
 
     * - Key
       - Type
+      - Default
       - Description
 
     * - ``m``
       - ``int``
-      - The number of past gradients to store. Typical values aare between 5 and
+      - 5
+      - The number of past gradients to store. Typical values are between 5 and
         10. A higher value will require more memory, as more gradients are
-        stored, which can be prohibitive for large problems. Defaults to 5.
+        stored, which can be prohibitive for large problems.
 
     * - ``render_fn``
       - function
+      - **required**
       - The line search function from L-BFGS is now split in two parts. The
         ``render_fn`` evaluates the forward model, given a dictionary of
         parameters. It should return the recorded dose in the medium, i.e. the
@@ -123,16 +157,19 @@ This optimizer requires the following additional parameters:
 
     * - ``loss_fn``
       - function
+      - **required**
       - A function that takes as argument the recorded dose in the medium, and
         returns the loss value. This is the function that will be evaluated in
         the backtracking line search.
 
     * - ``search_it``
       - ``int``
-      - The maximum number of iterations for the line search. Defaults to 20.
+      - 20
+      - The maximum number of iterations for the line search.
 
     * - ``init_alpha``
       - ``float``
+      - 1
       - The initial step size of the backtracking line search. It is halved
-        until the Armijo condition is satisfied. Defaults to 1.
+        until the Armijo condition is satisfied.
 

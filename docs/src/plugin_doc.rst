@@ -19,6 +19,12 @@ on these plugins.
 For the custom plugins, we provide a detailed reference in the following
 sections.
 
+In the configuration file of the command line, almost all parameters have a default.
+See :ref:`basic_usage` for one page with all options. In the reference below, the column
+*Default* also tells which values are **required**. For the containers, the projectors and
+the sensors, it refers to the configuration file. In the Python API, you have to specify
+some more values, for example the ``type`` and the ``motion`` of a projector.
+
 Plugins
 -------
 
@@ -32,3 +38,16 @@ Plugins
     plugin_reference/loss
     plugin_reference/optimizer
 
+Own plugins
+-----------
+
+In Python, you can register your own container, motion of the projector, or loss. Then, its name can be used as the ``type`` of the vial, as the ``motion`` of the
+projector, or as the ``type`` of the loss:
+
+.. code-block:: python
+
+    import drtvam
+
+    drtvam.register_geometry('my_vial', MyVial)    # Subclass of drtvam.geometry.Container
+    drtvam.register_motion('my_motion', MyMotion)  # Subclass of drtvam.motion.Motion
+    drtvam.register_loss('my_loss', MyLoss)        # Subclass of drtvam.loss.Loss

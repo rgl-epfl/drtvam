@@ -101,6 +101,7 @@ def optimize(config, patterns_fwd=None):
     params = mi.traverse(scene)
 
     output = config['output']
+    os.makedirs(os.path.join(output, "patterns"), exist_ok=True)
 
     # Rendering parameters
     fast_mode = config.get('fast_mode')

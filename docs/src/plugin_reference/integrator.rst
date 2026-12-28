@@ -4,15 +4,20 @@ Integrators
 ===========
 
 The integrator is the element that implements the *rendering* operation, i.e.
-the forward simulation of the TVAM process. It start light paths on the
+the forward simulation of the TVAM process. It starts light paths on the
 projector, and computes their propagation in the scene until they reach the
-sensor, and it then accumulates absoption on the sensor's film.
+sensor, and it then accumulates absorption on the sensor's film.
 
-Volume integrator (``volume``)
-------------------------------
+The command line selects the integrator automatically. Its parameters are
+:ref:`general options <config_general>` of the configuration file. ``print_time``
+is called ``time`` there, and ``sample_time`` and ``target_id`` are only
+available in the Python API.
+
+Volume integrator (``volumeintegrator``)
+----------------------------------------
 
 The main integrator that should be used to model the TVAM process and for
-optimization is the ``volume`` integrator. It is a custom integrator that is
+optimization is the ``volumeintegrator``. It is a custom integrator that is
 specifically designed to compute the absorption map in the volumetric film. 
 
 It can be loaded as a Mitsuba plugin:
@@ -27,46 +32,62 @@ It can be loaded as a Mitsuba plugin:
 It takes the following parameters:
 
 .. list-table::
-    :widths: 10 10 80
+    :widths: 18 14 18 50
     :header-rows: 1
 
     * - Key
       - Type
+      - Default
       - Description
 
     * - ``sample_time``
       - ``bool``
+      - ``False``
       - Flag that specifies if the time dimension should be sampled
         stochastically or not. If ``True``, the integrator will generate samples
         from each projector pixel at random angles, which allows to account for
         motion blur. Otherwise, each path will start at the discrete angles
-        determined by the number of patterns in one rotation. Defaults to
-        ``False``.
+        determined by the number of patterns in one rotation.
 
     * - ``regular_sampling``
       - ``bool``
+      - ``False``
       - Whether light paths should start from the center of each projector pixel
         or not. By default, paths start from a random position within one pixel.
-        Defaults to ``False``.
 
     * - ``print_time``
       - ``float``
+      - 1.0
       - Total printing time, in seconds. This defines the total exposure time.
-        Defaults to ``1.0``.
 
     * - ``target_id``
       - ``str``
+      - ``'target'``
       - The ID of the target shape for an optimization. This is useful in
         certain cases where it is necessary during the rendering phase to know
         if the shape that a light path is interacting with is the target or not.
-        Defaults to 'target'.
 
     * - ``transmission_only``
       - ``bool``
+      - ``True``
       - Flag that specifies if the integrator should only evaluate the
         transmission component of the BSDF at each interaction. This allows to
         force all paths to enter the medium while still correctly accounting for
-        attenuation at the interfaces. Defaults to ``True``.
+        attenuation at the interfaces.
+
+    * - ``max_depth``
+      - ``int``
+      - 6
+      - Maximum number of events (surfaces of the vial, or scattering) of a light
+        path. ``-1`` means that there is no limit. The final dose of the command line
+        uses ``max_depth_ref``, which is 16 by default.
+
+    * - ``rr_depth``
+      - ``int``
+      - 5
+      - After this number of events, paths can be stopped stochastically using
+        "Russian Roulette". In the configuration file, the default is 6 and hence
+        disabled. The final dose uses ``rr_depth_ref``, which is 8 by default.
 
 
 Fast volume integrator (``fastvolumeintegrator``)
@@ -109,3 +130,34 @@ of the target object. It accepts the same parameters as the volume integrator.
    This integrator is a *forward-only* integrator, and cannot be used for
    optimization. It is only useful to compute the Radon transform of a shape.
 
+It is used for the option ``filter_radon``, see :ref:`performance_filter_radon`.
+
+Corner integrator (``corner``)
+------------------------------
+
+This integrator finds the pixels whose rays hit a square vial close to one of its
+corners. It returns an image for each pattern, which is 0 for these pixels and for
+pixels which do not hit the vial. It is used for the option ``filter_corner``, see
+:ref:`config_filter_corner`. In addition to the parameters above, it takes:
+
+.. list-table::
+    :widths: 18 14 18 50
+    :header-rows: 1
+
+    * - Key
+      - Type
+      - Default
+      - Description
+
+    * - ``dist``
+      - ``float``
+      - **required**
+      - The corners are at x = ±\ ``dist`` and y = ±\ ``dist``, i.e. half of the
+        outer width of the vial.
+
+    * - ``radius``
+      - ``float``
+      - 0.1
+      - Distance to a corner, below which a ray is not used.
+
+It is also a *forward-only* integrator.

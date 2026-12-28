@@ -1,78 +1,120 @@
-.. drtvam documentation master file, created by
-   sphinx-quickstart on Sun Nov 17 18:02:03 2024.
-   You can adapt this file completely to your liking, but it should at least
-   contain the root `toctree` directive.
-
 Dr.TVAM
 =======
 
-`Dr.TVAM <https://github.com/rgl-epfl/drtvam>`_ is an inverse rendering framework for tomographic additive
-manufacturing. It provides a set of tools to model a TVAM printing process and
-optimize projection patterns for it. It is implemented in Python on top of the
-`Mitsuba 3 <https://github.com/mitsuba-renderer/mitsuba3>`_ framework.
+`Dr.TVAM <https://github.com/rgl-epfl/drtvam>`_ calculates the light patterns for tomographic volumetric additive manufacturing (TVAM). It simulates the light in the
+vial with the `Mitsuba 3 <https://github.com/mitsuba-renderer/mitsuba3>`_ renderer, and optimizes the patterns with differentiable (inverse) rendering.
 
-It is possible to use Dr.TVAM to setup a wide variety of experiments. In
-particular, we support:
+Quickstart
+----------
 
-* Printing in scattering media. 
-* Printing with arbitrary container geometry (round, square, ...), or
-  occluding objects (e.g. overprinting), with correct handling of the light
-  transport. 
-* Printing with a variety of projection models, and an arbitrary
-  container motion. 
-* Optimizing patterns for TVAM with our surface-aware
-  discretization.
-* High-performance, see also :ref:`performance_tips` 
+**1. Install** it with ``pip``:
+
+.. code-block:: bash
+
+    pip install drtvam
+
+**2. Describe your print** in a file ``config.json``. Lengths are in mm, and the extinction is in 1/mm. The :download:`benchy.ply <resources/benchy.ply>` has to be in the
+same folder:
+
+.. code-block:: json
+
+    {
+        "target": {"filename": "benchy.ply", "size": 4},
+        "vial": {
+            "r_int": 7,
+            "r_ext": 8,
+            "medium": {"ior": 1.4849, "extinction": 0.054}
+        },
+        "projector": {"pixel_size": 0.02}
+    }
+
+**3. Run** the optimization:
+
+.. code-block:: bash
+
+    drtvam config.json
+
+After about 7 seconds on an NVIDIA RTX 3060, ``patterns.npz`` contains the patterns for the projector, and ``final.exr`` the simulated dose. The
+:ref:`first print <hello_print>` explains all steps and results.
+
+What do you want to do?
+-----------------------
+
+.. list-table::
+    :widths: 50 50
+    :header-rows: 1
+
+    * - I want to ...
+      - Page
+    * - optimize my first patterns
+      - :ref:`hello_print`
+    * - use my own vial, resin, projector or object
+      - :ref:`config_recipes`
+    * - look up an option of the configuration file
+      - :ref:`basic_usage`
+    * - make it faster, or use less memory
+      - :ref:`performance_tips`
+    * - understand a warning, or find out why a print fails
+      - :ref:`common_mistakes`
+    * - see all steps of a real print, from the resin to the patterns
+      - :ref:`real_world_examples`
+    * - reduce the printing time
+      - :ref:`sparsity_tips`
+    * - consider oxygen inhibition and diffusion
+      - :ref:`oxygen_inhibition`
+    * - write my own optimization in Python
+      - :ref:`tutorials`
+
+What is supported?
+------------------
+
+* Printing in scattering media.
+* Printing with arbitrary container geometry (round, square, ...), or occluding objects (e.g. overprinting), with correct handling of the light transport.
+* Printing with a variety of projection models (collimated, telecentric, lens), and an arbitrary container motion with the Python API.
+* Optimizing patterns for TVAM with our surface-aware discretization.
+* Oxygen inhibition and diffusion during the print, see :ref:`oxygen_inhibition`.
+* High performance, see :ref:`performance_tips`.
 
 Installation
 ------------
 
 We recommend installing Dr.TVAM directly with ``pip``:
 
-
 .. code-block:: bash
 
     pip install drtvam
 
-Or the current development version with ``pip``:
+Or the current development version:
 
 .. code-block:: bash
 
-    pip install https://github.com/rgl-epfl/drtvam
+    pip install git+https://github.com/rgl-epfl/drtvam
 
 Alternatively, you can clone the repository and install it manually:
 
 .. code-block:: bash
 
-    git clone --recursive git@github.com:rgl-epfl/drtvam.git
+    git clone --recursive https://github.com/rgl-epfl/drtvam.git
     pip install ./drtvam
 
 Requirements
 ^^^^^^^^^^^^
 
-- ``Python >= 3.8``
-- A NVIDIA GPU with driver version ``>= 495.89``
-- Alternatively, to use Dr.TVAM on the CPU: ``LLVM >= 11.1``. The performance
-  will be significantly lower than on the GPU, however.
+- ``Python >= 3.9``
+- An NVIDIA GPU with driver version ``>= 495.89``
+- Alternatively, an Apple Silicon GPU: ``drtvam --backend=metal config.json``
+- Alternatively, the CPU with ``LLVM >= 11.1``: ``drtvam --backend=llvm config.json``. The performance is significantly lower than on the GPU.
 
-Getting started
----------------
+Documentation of other versions
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Dr.TVAM is a python-based framework that allows great flexibility in setting up
-an inverse optimization for TVAM. We also provide a command-line tool to run an
-optimization from a configuration file. We detail the how to use it in the
-:ref:`basic_usage` section.
-
-For more advanced usage of Dr.TVAM, it is possible to implement one's own
-optimization pipeline. We provide a set of tutorials to explain the key concepts
-in the :ref:`tutorials` section.
+This is the documentation of Dr.TVAM |release|. Use the menu in the bottom right corner to select another version. ``latest`` is the development version, and
+``stable`` the last release. ``pip show drtvam`` prints the version which you use.
 
 License
 -------
-Dr.TVAM is provided as free, open-source software under a non-commercial
-licence. It may be used freely for academic purposes, but should not be used
-under any circumstances for commercial purposes.
-
+Dr.TVAM is provided as free, open-source software under a non-commercial licence. It may be used freely for academic purposes, but should not be used under any
+circumstances for commercial purposes.
 
 Citation
 --------
@@ -86,33 +128,71 @@ When using Dr.TVAM in academic projects, please cite the associated publications
         title = {Inverse Rendering for Tomographic Volumetric Additive Manufacturing},
         journal = {Transactions on Graphics (Proceedings of SIGGRAPH Asia)},
         volume = {43},
-        number={6},
+        number = {6},
         year = {2024},
         month = {12},
         doi = {10.1145/3687924}
     }
 
-    @misc{wechsler_2025_overprinting_TVAM,
-      title={Overprinting with Tomographic Volumetric Additive Manufacturing}, 
-      author={Felix Wechsler and Viola Sgarminato and Riccardo Rizzo and Baptiste Nicolet and Wenzel Jakob and Christophe Moser},
-      year={2025},
-      eprint={2507.13842},
-      archivePrefix={arXiv},
-      primaryClass={physics.optics},
-      url={https://arxiv.org/abs/2507.13842}, 
+    @article{wechsler_overprinting_TVAM,
+        author = {Wechsler, Felix and Sgarminato, Viola and Rizzo, Riccardo and Nicolet, Baptiste and Jakob, Wenzel and Moser, Christophe},
+        title = {Overprinting with tomographic volumetric additive manufacturing},
+        journal = {Nature Communications},
+        volume = {17},
+        year = {2026},
+        month = {6},
+        doi = {10.1038/s41467-026-73477-3}
     }
 
-.. .............................................................................
+See :ref:`references` for all publications with Dr.TVAM, and the repositories with their configuration files.
 
 .. toctree::
     :maxdepth: 1
     :hidden:
+    :caption: Getting started
 
+    hello_print
+    config_recipes
     basic_usage
+    performance_tips
     common_mistakes
+
+.. toctree::
+    :maxdepth: 1
+    :hidden:
+    :caption: Guides
+
     tutorials
+    real_world_example
+    energy_dose_estimation
+    sparsity_optimization
+    oxygen_inhibition
+    projector_calibration
+    forward_projection
+
+.. toctree::
+    :maxdepth: 1
+    :hidden:
+    :caption: Python API
+
+    tuts/01 - Rendering
+    tuts/02 - Optimizing
+
+.. toctree::
+    :maxdepth: 1
+    :hidden:
+    :caption: Reference
+
     plugin_doc
+
+.. toctree::
+    :maxdepth: 1
+    :hidden:
+    :caption: About
+
     references
+    release_notes
+    release
 
 Indices and tables
 ==================
