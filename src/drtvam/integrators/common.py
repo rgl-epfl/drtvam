@@ -50,6 +50,11 @@ class TVAMIntegrator(mi.ad.integrators.common.ADIntegrator):
 
         return medium, target_shape
 
+    @staticmethod
+    def find_interior(scene: mi.Scene):
+        """The shape which contains the resin"""
+        return next(shape for shape in scene.shapes() if shape.interior_medium() is not None)
+
     def prepare(self,
                 emitter: TVAMProjector,
                 seed: int = 0,

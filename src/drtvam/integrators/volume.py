@@ -1,7 +1,6 @@
 from __future__ import annotations as __annotations__ # Delayed parsing of type annotations
 import mitsuba as mi
 import drjit as dr
-from drtvam.sensor import DeltaVolumetricSensor
 from .common import TVAMIntegrator
 
 class VolumeIntegrator(TVAMIntegrator):
@@ -76,24 +75,23 @@ class VolumeIntegrator(TVAMIntegrator):
 
         projector = scene.emitters()[0]
 
-        with dr.suspend_grad():
-            sampler, spp = self.prepare(projector, seed, spp)
-            ray, Le, weight = self.sample_rays(scene, projector, sampler, self.sorted_pixels(projector, sensor))
+        sampler, spp = self.prepare(projector, seed, spp)
+        ray, Le, weight = self.sample_rays(scene, projector, sampler, self.sorted_pixels(projector, sensor))
 
-            volume = sensor.compute_volume(scene)
-            inv_vol = dr.select(volume != 0., dr.rcp(volume), 0.)
+        volume = sensor.compute_volume(scene)
+        inv_vol = dr.select(volume != 0., dr.rcp(volume), 0.)
 
-            δL = self.sample(
-                mode=dr.ADMode.Forward,
-                scene=scene,
-                sampler=sampler,
-                ray=ray,
-                Le=Le * weight,
-                sensor=sensor,
-                depth=mi.UInt32(0),
-                δL=None,
-                active=mi.Bool(True)
-            ) * inv_vol
+        δL = self.sample(
+            mode=dr.ADMode.Forward,
+            scene=scene,
+            sampler=sampler,
+            ray=ray,
+            Le=Le * weight,
+            sensor=sensor,
+            depth=mi.UInt32(0),
+            δL=None,
+            active=mi.Bool(True)
+        ) * inv_vol
 
         return δL
 
@@ -156,11 +154,23 @@ class VolumeIntegrator(TVAMIntegrator):
 
         sigma_s, _, sigma_t = medium.get_scattering_coefficients(mi.MediumInteraction3f())
         has_scattering = dr.any(dr.any(sigma_s != 0)) # Delta tracking must assume there is scattering to work
-        if not has_scattering and isinstance(sensor, DeltaVolumetricSensor):
+        if not has_scattering and getattr(sensor, 'requires_scattering', False):
             raise ValueError("Tried to render a purely absorptive volume with a delta tracking sensor. This is not supported.")
 
-        if is_forward and dr.grad_enabled(Le):
-            dr.forward_to(Le)
+        if is_forward:
+            # This has to happen outside of the loop. The medium is homogeneous, so its coefficients are the same everywhere.
+            # `forward_to` clears the gradient of its inputs, and `sigma_t` can be one. So use a new variable
+            one = dr.opaque(mi.Float, 1.)
+            sigma_t, sigma_s = sigma_t * one, sigma_s * one
+            inputs = [value for value in (Le, sigma_t, sigma_s) if dr.grad_enabled(value)]
+            if len(inputs) > 0:
+                dr.forward_to(*inputs)
+
+        resin = self.find_interior(scene).bbox()
+
+        def distance_to_end(ray):
+            distance = dr.maximum((resin.min - ray.o) / ray.d, (resin.max - ray.o) / ray.d)
+            return dr.maximum(dr.min(dr.select(ray.d != 0, distance, dr.inf)), 0.)
 
         attenuation = mi.Spectrum(1.)
         δL = mi.TensorXf(δL) if δL is not None else dr.zeros(mi.TensorXf, sensor.film().data.shape)
@@ -179,7 +189,7 @@ class VolumeIntegrator(TVAMIntegrator):
         depth = mi.UInt32(0)
         active_medium = mi.Bool(False)
 
-        while dr.hint(active, label=f"Backprojection ({mode.name})", exclude=[Le]):
+        while dr.hint(active, label=f"Backprojection ({mode.name})", exclude=[Le, sigma_t, sigma_s]):
 
             q = dr.minimum(0.99, dr.max(attenuation))
             perform_rr = (depth > self.rr_depth)
@@ -192,16 +202,19 @@ class VolumeIntegrator(TVAMIntegrator):
             # Find next intersection
             #TODO: needs_intersection mask
             si = scene.ray_intersect(ray, active=active)
+            hit = active & si.is_valid()
 
-            active &= si.is_valid()
-            active_medium &= active
-
-            hit_target = active & (si.shape == target_shape)
+            # Cylindrical vials are open at the top and the bottom. A ray which leaves the resin there does not hit any surface, but it can
+            # be scattered before
+            hit_target = hit & (si.shape == target_shape)
+            leaves = active_medium & ~hit
+            si.t = dr.select(leaves, distance_to_end(ray), si.t)
+            active &= hit | leaves
 
             weight = mi.Spectrum(1.)
             if dr.hint(has_scattering, mode='scalar'):
                 mei = medium.sample_interaction(ray, sampler.next_1d(), 0, active_medium)
-                reached_surface = active_medium & si.is_valid() & (si.t < mei.t)
+                reached_surface = active_medium & (si.t < mei.t)
                 mei.t[reached_surface] = dr.inf
                 tr, tr_pdf = medium.transmittance_eval_pdf(mei, si, active_medium)
 
@@ -215,6 +228,12 @@ class VolumeIntegrator(TVAMIntegrator):
                 mei.sigma_s, mei.sigma_n, mei.sigma_t = medium.get_scattering_coefficients(mei, active_medium)
 
             active_medium &= ~reached_surface
+            # The ray does not reach the target if it is scattered before
+            hit_target &= ~active_medium
+
+            if dr.hint(is_forward, mode='scalar'):
+                # With their gradients
+                mei.sigma_t, mei.sigma_s = sigma_t, sigma_s
 
             g_em, g_ss, g_st = sensor.accumulate(ray, Le, inside_target, attenuation, total_t, n_scat, si.t, mei, sampler, active=active_medium | reached_surface, δL=δL, mode=mode)
 
@@ -228,7 +247,7 @@ class VolumeIntegrator(TVAMIntegrator):
 
             # BSDF Sampling
 
-            active_surface = active & si.is_valid() & ~active_medium
+            active_surface = active & hit & ~active_medium
             # Next bounce
             bsdf = si.bsdf()
             # Light tracing (rays start at the projector), so we use importance transport

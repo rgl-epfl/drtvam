@@ -58,6 +58,13 @@ Dr. TVAM 0.10.0
 - The documentation is reorganized. New are a :ref:`reference of all options <basic_usage>` with figures of all vials and projectors, :ref:`recipes <config_recipes>`, and a guide for :ref:`oxygen inhibition <oxygen_inhibition>`. All :ref:`publications <references>` are linked with their repositories.
 - The documentation contains the :ref:`license <license>`: Dr.TVAM is strictly for academic, non-commercial use.
 - Fix the inhibitor which leaked out of the sensor with ``inhibitor_diffusion``. Voxels close to the edges polymerized much too early. Now nothing diffuses through the edges, as if they were made of glass. The automatic sensor is larger with diffusion, and there is a warning if a specified sensor is too small. See :ref:`oxygen_sensor` and `[#85] <https://github.com/rgl-epfl/drtvam/pull/85>`_.
+- Fix four problems with scattering resins:
+
+  - The dose was ``NaN`` for strong scattering, if a ray had many scattering events (``max_depth`` around 40 or more with 10 events per mm).
+  - The dose was too low in cylindrical and index matched vials. They are open at the top and the bottom, and a scattered ray which did not hit the wall was deleted, although it would have been scattered again. The effect is
+    small for strong forward scattering, but large otherwise. With 10 scattering events per mm in a vial with a radius of 2.5 mm, 0.3% of the dose was missing for :math:`g=0.986`, 8% for :math:`g=0.9` and 30% for isotropic scattering.
+  - With a surface-aware sensor, a part of the dose was assigned to the wrong side of the surface.
+  - The gradient with respect to the extinction was ``NaN`` in the first case, and the forward mode of the integrator did not work.
 - Fix a crash of the command line tool with Mitsuba 3.10, which does not have ``Thread.file_resolver`` any more.
 - Update the two Python notebooks. They did not work any more with the current version, and are tested now.
 - Two efficiencies: the pattern efficiency :math:`\rho` only considers the pixels which see the object, and the total efficiency :math:`\eta` all pixels of the DMD. **Before, the total efficiency was called pattern efficiency.** ``efficiency`` in ``output_metrics.json`` is still the total efficiency. See :ref:`efficiency`.
