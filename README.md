@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://drtvam.readthedocs.io/en/latest/"><img src="https://img.shields.io/badge/Docs-Page-blue?style=flat-square" alt="Documentation"></a>
+  <a href="https://drtvam.readthedocs.io/en/stable/"><img src="https://img.shields.io/badge/Docs-latest-blue?style=flat-square" alt="Documentation"></a>
   <a href="https://rgl.s3.eu-central-1.amazonaws.com/media/papers/Nicolet2024Inverse.pdf"><img src="https://img.shields.io/badge/Paper-PDF-red?style=flat-square" alt="Paper PDF"></a>
   <a href="https://rgl.epfl.ch/publications/Nicolet2024Inverse"><img src="https://img.shields.io/badge/Project-Page-blue?style=flat-square" alt="Project page"></a>
   <a href="https://rgl-ci.epfl.ch/viewType.html?buildTypeId=DrTVAM_LinuxAmd64gcc9&guest=1"><img src="https://rgl-ci.epfl.ch/app/rest/builds/buildType(id:DrTVAM_LinuxAmd64gcc9)/statusIcon.svg" alt="CI status"></a>
