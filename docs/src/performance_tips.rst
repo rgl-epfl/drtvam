@@ -4,7 +4,7 @@ Performance Tips
 ================
 
 **The standard setup is already fast, no options are needed.** This is a collimated projector, a resin without scattering, and a sensor
-which is not specified. Dr.TVAM then uses the :ref:`fast mode <fast_mode>`, which is more than 10x faster, and prints
+which is not specified. Dr.TVAM then uses the :ref:`fast mode <fast_mode>`, which is 5x to 6x faster than the general simulation with one ray per pixel, and prints
 
 .. code-block:: text
 
@@ -175,21 +175,21 @@ Each row adds one option to the previous one. The quality is the same for all of
       - Speedup
       - Full command
     * - :ref:`Start <performance_start>` (``spp`` = 8)
-      - 121 s
+      - 119 s
       - 1x
-      - 126 s
+      - 125 s
     * - \+ :ref:`filter_radon <performance_filter_radon>`
-      - 63 s
-      - 1.9x
-      - 67 s
+      - 61 s
+      - 2.0x
+      - 66 s
     * - \+ :ref:`transmission_only <performance_transmission_only>`
-      - 42 s
+      - 41 s
       - 2.9x
-      - 46 s
+      - 45 s
     * - \+ :ref:`spp = 1 and regular_sampling <performance_spp>`
-      - 6.7 s
-      - 18x
-      - 9 s
+      - 4.9 s
+      - 24x
+      - 8 s
     * - \+ :ref:`fast_mode <fast_mode>`
       - **0.9 s**
       - **130x**
@@ -204,24 +204,24 @@ The first run is slower, because the GPU code is compiled once and then stored.
 For larger prints, the optimization dominates. The benchy with 400 x 400 x 400 voxels, 400 patterns with 400 x 400 pixels, and 40 steps:
 
 .. list-table::
-    :widths: 40 20 20 20
+    :widths: 28 24 24 24
     :header-rows: 1
 
     * - Vial
-      - Without fast mode
-      - With fast mode
-      - Speedup
+      - Dr.TVAM 0.9
+      - Dr.TVAM 0.10, without fast mode
+      - Dr.TVAM 0.10, with fast mode
     * - ``cylindrical``
       - 174 s
-      - **16 s**
-      - 11x
+      - 103 s (1.7x)
+      - **16 s (11x)**
     * - ``index_matched``
       - 185 s
-      - **12 s**
-      - 15x
+      - 64 s (2.9x)
+      - **12 s (15x)**
 
-Both columns use ``filter_radon``, ``transmission_only``, ``regular_sampling`` and ``spp`` = 1. The times without fast mode are from Dr.TVAM
-0.9.0.
+All columns use ``filter_radon``, ``transmission_only``, ``regular_sampling`` and ``spp`` = 1. The speedups are relative to Dr.TVAM 0.9. Without the fast mode, version 0.10 is faster
+because of the :ref:`ray order <performance_ray_order>`.
 
 .. _performance_comparison:
 
@@ -245,6 +245,10 @@ All of them were measured on the same computer with an NVIDIA RTX 3060. **A comp
       - 13 s
       - 21 s
       - 28 s / 36 s
+    * - Dr.TVAM 0.10, without fast mode
+      - 64 s
+      - 103 s
+      - 71 s / 113 s
     * - Dr.TVAM 0.9
       - 185 s
       - 174 s
@@ -374,45 +378,73 @@ in all other pixels.
 
 Ray order
 ---------
-**When:** automatic. It speeds up the simulation without the fast mode, for example for lens projectors.
+**When:** automatic. It speeds up the simulation without the fast mode, mostly if there is only one ray per pixel (``spp`` = 1 or ``regular_sampling``).
 
 A row of the projector illuminates only a few slices of the volume. If the same row of all patterns is traced at once (``slice``), the GPU only writes to a small part of the volume,
 which fits into its cache. This changes the speed, but not the result. The speedup of a single simulation on an RTX 3060, compared to one pattern after the other (``pattern``):
 
 .. list-table::
-    :widths: 40 20 20 20
+    :widths: 32 14 22 16 16
     :header-rows: 1
 
     * - Setup
+      - Rays per pixel
       - Voxels
       - Simulation
       - Gradient
-    * - Collimated, one ray per pixel
+    * - Collimated, glass vial
+      - 1
       - 100 x 100 x 100
-      - 1.2x
-      - 1.2x
-    * - Collimated, one ray per pixel
+      - 1.1x
+      - 1.3x
+    * - Collimated, glass vial
+      - 1
       - 200 x 200 x 200
-      - 1.7x
+      - 1.4x
       - 1.6x
-    * - Collimated, one ray per pixel
+    * - Collimated, glass vial
+      - 1
       - 400 x 400 x 400
-      - 2.2x
-      - 1.8x
-    * - Lens
+      - 1.6x
+      - 1.7x
+    * - Collimated, index matched
+      - 1
+      - 100 x 100 x 100
+      - 1.5x
+      - 1.3x
+    * - Collimated, index matched
+      - 1
       - 200 x 200 x 200
-      - 1.8x
+      - 2.1x
+      - 1.7x
+    * - Collimated, index matched
+      - 1
+      - 400 x 400 x 400
+      - 2.7x
+      - 1.7x
+    * - Collimated, index matched
+      - 4
+      - 400 x 400 x 400
+      - 1.0x
       - 1.4x
     * - Lens
+      - 1
       - 400 x 400 x 400
-      - 1.6x
-      - 1.6x
+      - 1.8x
+      - 1.8x
+    * - Lens
+      - 4
+      - 400 x 400 x 400
+      - 1.1x
+      - 1.2x
     * - Scattering resin
+      - 1
       - 300 x 300 x 300
       - 1.1x
       - 1.0x
 
-Scattered rays leave their slice, so there is almost no speedup.
+With several rays per pixel, there is only a small speedup: they hit the same voxels, so most of the data are already in the cache. Scattered rays leave their slice, so there is almost no speedup
+either.
 
 The :ref:`fast mode <fast_mode>` always works like this: it processes 8 or 16 neighbouring slices at once for all patterns, so ``ray_order`` has no effect there.
 
@@ -548,7 +580,7 @@ histogram.
       - roughly proportional to ``resx``
       - A last resort for simple targets, because fine details are lost.
 
-For example, a sensor with 50 x 50 x 50 voxels reduces the optimization from 6.7 s to 1.5 s, and from 0.9 s to 0.2 s with the fast mode:
+For example, a sensor with 50 x 50 x 50 voxels reduces the optimization from 4.9 s to 1.5 s, and from 0.9 s to 0.2 s with the fast mode:
 
 .. image:: resources/performance/histogram_low_sensor.png
   :width: 400
