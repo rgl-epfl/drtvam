@@ -54,7 +54,7 @@ Dr. TVAM 0.10.0
         - 1
         - required
 
-- Add a fast mode which is more than 10x faster than version 0.9 for collimated projectors and vials without scattering. It is used automatically if the setup is compatible, and if the configuration does not ask for something else (e.g. ``spp`` > 1). ``"fast_mode": false`` disables it, and with ``true`` there is an error if it cannot be used. See :ref:`fast_mode`.
+- Add a fast mode which is more than 15x faster than version 0.9 for collimated projectors and vials without scattering. It is used automatically if the setup is compatible, and if the configuration does not ask for something else (e.g. ``spp`` > 1). ``"fast_mode": false`` disables it, and with ``true`` there is an error if it cannot be used. See :ref:`fast_mode`.
 - The documentation is reorganized. New are a :ref:`reference of all options <basic_usage>` with figures of all vials and projectors, :ref:`recipes <config_recipes>`, and a guide for :ref:`oxygen inhibition <oxygen_inhibition>`. All :ref:`publications <references>` are linked with their repositories.
 - The documentation contains the :ref:`license <license>`: Dr.TVAM is strictly for academic, non-commercial use.
 - Fix the inhibitor which leaked out of the sensor with ``inhibitor_diffusion``. Voxels close to the edges polymerized much too early. Now nothing diffuses through the edges, as if they were made of glass. The automatic sensor is larger with diffusion, and there is a warning if a specified sensor is too small. See :ref:`oxygen_sensor` and `[#85] <https://github.com/rgl-epfl/drtvam/pull/85>`_.
@@ -67,13 +67,13 @@ Dr. TVAM 0.10.0
     practically no limit for scattering resins, and there is a warning if your own ``max_depth`` is too small.
   - With a surface-aware sensor, a part of the dose was assigned to the wrong side of the surface.
   - The gradient with respect to the extinction was ``NaN`` in the first case, and the forward mode of the integrator did not work.
-- Fix a crash of the command line tool with Mitsuba 3.10, which does not have ``Thread.file_resolver`` any more.
 - Update the two Python notebooks. They did not work any more with the current version, and are tested now.
 - Two efficiencies: the pattern efficiency :math:`\rho` only considers the pixels which see the object, and the total efficiency :math:`\eta` all pixels of the DMD. **Before, the total efficiency was called pattern efficiency.** ``efficiency`` in ``output_metrics.json`` is still the total efficiency. See :ref:`efficiency`.
 - ``filter_corner.dist`` is half of ``w_ext`` by default for square vials.
 - The documentation explains ``spp``, ``spp_grad`` and ``spp_ref``. Usually, only ``spp`` is needed, see :ref:`config_spp`.
 - ``filter_radon`` is much faster with the fast mode, needs less memory, and prints how many pixels are active. The pixels are determined from the voxels of the target instead of its mesh.
 - Faster simulations without the fast mode: the rays are traced in another order. With one ray per pixel and 400 x 400 x 400 voxels, a complete optimization is 1.6x (glass vial) to 2.9x (index matched) faster. With several rays per pixel or scattering, there is almost no difference. It can be changed with ``ray_order``. See :ref:`performance_ray_order` and `[#80] <https://github.com/rgl-epfl/drtvam/pull/80>`_ by ``lnuic``.
+- Optimizations without random rays (fast mode, or ``regular_sampling`` with a collimated projector and without scattering) are 1.5x to 1.7x faster with the same result. The optimizer needs two instead of three simulations per step, see :ref:`optimizer`.
 - Add a :ref:`comparison with other software <performance_comparison>`.
 - Warnings are yellow and red in the terminal. Set the environment variable ``NO_COLOR=1`` to disable the colors.
 - The warning about a projector which is not wide enough is exact for all vials now, because it uses the pixels which see the target. It contains the number of affected patterns.
@@ -81,13 +81,20 @@ Dr. TVAM 0.10.0
 - Warn if an optimization probably needs more than 8 GB of memory.
 - Fix a crash at the end of an optimization, if the ``fov`` of a ``lens`` projector is specified instead of ``pixel_size``.
 - ``pixel_size`` can also be an integer, and ``-Dsection.key=value`` also works if the section is not in the configuration file.
-- Support Mitsuba 3.10. Before, the optimization failed because ``vertex_positions`` of a mesh has been renamed to ``positions``.
-- Since Mitsuba 3.10, ``mi.render`` returns the content of the film. Hence, call ``integrator.render(scene, spp=...)`` directly for the ``radon`` and the ``corner`` integrator, because their result is not a volume.
+- **Requires Mitsuba 3.10 and Dr.Jit 1.6.** Hence, also Python 3.10, and for the GPU an NVIDIA driver of version 535 or newer. In your own scripts, replace ``vertex_positions`` of a mesh by ``positions``.
+- With Mitsuba 3.10, ``mi.render`` returns the content of the film. Hence, call ``integrator.render(scene, spp=...)`` directly for the ``radon`` and the ``corner`` integrator, because their result is not a volume.
 - Fix rays which got stuck in one row of voxels, if they enter the volume exactly on a grid line.
 - ``true`` and ``false`` can be used for overrides in the command line, for example ``-Dfast_mode=true``. Before, ``false`` was interpreted as a non-empty string and hence as true.
 - Reorganize the :doc:`performance tips <performance_tips>`.
-- Add tests which compare the simulation with analytic results and with an independent ray tracer.
-- Faster export: all files are written in parallel in the background, and the histogram is calculated on the GPU. The command still waits until all files are complete, and prints a message.
+- Many new tests, which compare the simulation with analytic results and with an independent simulation: refraction, total reflection, occlusions, transparent objects, reflections, and projectors with a large aperture. Each length is also tested with a 10x smaller and a 10x larger value. The simulation is correct for all of them, but the tests found some other problems, which are fixed now:
+
+  - ``psf_analysis``: only a few rays per pixel were used by default, so the result was very noisy, and with the fast mode a pixel had no width. Now, 10000 rays are the default. ``patterns.npz`` was wrong if a pixel was in the list twice, and a negative position selected another pixel.
+  - The program crashed if no light reached the sensor.
+  - The resin of large vials or targets, for example with micrometers as unit, was only 40 high by default. Now, the default ``height`` is adapted to them.
+  - The dose of surface-aware sensors was wrong if a part of the target was outside of the resin, for example within a transparent occlusion. In this case, ``filter_radon`` also kept too many pixels.
+  - A low absorption (less than 0.001 per voxel) had rounding errors.
+- Values which are not possible lead to an error with an explanation, for example an inner radius which is larger than the outer one, or a projector inside of the vial. The same applies to a target which is smaller than a voxel. There is also a warning if the resin absorbs too much light. See :ref:`common_mistakes`.
+- Faster export: all files are written in parallel in the background, ``patterns.npz`` is compressed with all CPU cores, and the histogram is calculated on the GPU. The command still waits until all files are complete, and prints a message.
 - ``save_vol`` also works for volumes without an axis for the channels.
 - ``fast_mode`` distributes the light of a pixel to all slices which it overlaps. This avoids horizontal stripes if the pixels do not fit to the voxels. See :ref:`regular_sampling` and `[#18] <https://github.com/rgl-epfl/drtvam/issues/18>`_.
 - Warn about common mistakes in the configuration, for example if the target does not fit into the sensor, or if the projector is not wide enough. There is a large warning if the pixels do not fit to the voxels and there is only one ray per pixel (``fast_mode`` or ``regular_sampling``). See :ref:`common_mistakes` and `[#76] <https://github.com/rgl-epfl/drtvam/issues/76>`_.

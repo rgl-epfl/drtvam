@@ -92,7 +92,7 @@ Or on an Apple Silicon GPU, or on the CPU (not recommended):
     drtvam --backend=metal config.json
     drtvam --backend=llvm config.json
 
-On an NVIDIA RTX 3060, it takes about 5 seconds. The first run is slower, because the code for the GPU has to be compiled:
+On an NVIDIA RTX 3060, it takes about 4 seconds. The first run is slower, because the code for the GPU has to be compiled:
 
 .. code-block:: none
 
@@ -101,14 +101,13 @@ On an NVIDIA RTX 3060, it takes about 5 seconds. The first run is slower, becaus
     Searching the pixels which see the target ...
     10.2 of 64 million pixels see the target (16%). All others are disabled (filter_radon).
     Optimizing patterns...
-    100%|██████████████████████████████| 25/25 [00:01<00:00, 16.98it/s, loss=[0.73702455]]
+    100%|██████████████████████████████| 25/25 [00:01<00:00, 23.84it/s, loss=0.436]
     Rendering final state...
-    Pattern efficiency ρ: 4.81% (only the pixels which see the target)
-    Total efficiency η:   0.77% (all pixels of the DMD)
+    Pattern efficiency ρ: 4.69% (only the pixels which see the target)
+    Total efficiency η:   0.75% (all pixels of the DMD)
     Finding threshold for best IoU ...
-    100%|██████████████████████████████| 100/100 [00:00<00:00, 626.08it/s]
     Best IoU: 1.0000
-    Best threshold: 0.840404
+    Best threshold: 0.827273
     Saving files...
     100%|██████████████████████████████| 406/406 [00:00<00:00, 1251.48it/s]
     All files have been written to /home/user/first_print
@@ -127,7 +126,7 @@ Open ``histogram.png``. It shows how many voxels receive which dose, inside of t
 .. image:: resources/hello_histogram.png
   :width: 600
 
-If the resin becomes solid at a dose between 0.84 and 0.92, exactly the voxels of the object are printed. This works well for acrylates, for example. The IoU of 1 is the
+If the resin becomes solid at a dose between 0.82 and 0.92, exactly the voxels of the object are printed. This works well for acrylates, for example. The IoU of 1 is the
 same information in one number.
 
 Next, look at the dose in 3D. We recommend the viewer `tev <https://github.com/Tom94/tev/>`_ for all ``.exr`` files. This is ``final.exr``. Each small square is one
@@ -136,7 +135,7 @@ horizontal slice of the volume:
 .. image:: resources/tev_final.png
   :width: 600
 
-With a zoom, one can see that the boat receives a dose above 0.9, and the volume around it less than 0.8:
+With a zoom, one can see that the boat receives a dose above 0.9, and the volume around it 0.82 at most:
 
 .. image:: resources/tev_final_zoomed.png
   :width: 600

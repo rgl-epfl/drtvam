@@ -243,6 +243,44 @@ def single_lens(ax):
     below(ax, position, x, 'distance', y=-1.62)
 
 
+TARGET, WRONG, RIGHT = '#f47230', '#b3261e', '#1f7a3d'
+
+
+def check(ax):
+    """Seen from the top: on the left everything is correct, and on the right are four mistakes"""
+    ax.set(xlim=(-1.3, 8.2), ylim=(-1.9, 1.65))
+    ax.figure.set_size_inches(9.5, 3.55)
+    shape = np.array([(-0.5, -0.32), (0.3, -0.32), (0.55, 0.), (0.3, 0.32), (-0.5, 0.32)])
+
+    def number(x, y, i):
+        ax.text(x, y, str(i), ha='center', va='center', zorder=9, **MONO | {'color': 'white', 'fontsize': 9.5, 'weight': 'bold'},
+                bbox={'boxstyle': 'circle,pad=0.25', 'fc': WRONG, 'ec': 'white', 'lw': 1})
+
+    def setup(x, height, position, box, cells, color, title):
+        ax.add_patch(Circle((x, 0), 1.2, fc=WALL, ec=BLACK, lw=1))
+        ax.add_patch(Circle((x, 0), 1.05, fc=RESIN, ec=BLACK, lw=1))
+        ax.add_patch(Polygon(shape + [x + position[0], position[1]], fc=TARGET, ec=BLACK, lw=1, zorder=3))
+        ax.add_patch(Rectangle((x - 2.25, -height), 0.12, 2 * height, fc=BLACK, ec=BLACK))
+        for y in np.linspace(-height, height, 9 if height > 0.5 else 4):
+            ax.plot([x - 2.13, x + 1.2 * np.cos(np.arcsin(y / 1.2))], [y, y], color='#3a8f5a', lw=1, zorder=4, alpha=0.75)
+        # The voxels
+        ax.vlines(x + np.linspace(-box[0], box[0], cells[0] + 1), -box[1], box[1], color=BLACK, lw=0.5, alpha=0.55, zorder=5)
+        ax.hlines(np.linspace(-box[1], box[1], cells[1] + 1), x - box[0], x + box[0], color=BLACK, lw=0.5, alpha=0.55, zorder=5)
+        ax.add_patch(Rectangle((x - box[0], -box[1]), 2 * box[0], 2 * box[1], fc='none', ec=BLACK, lw=1.5, ls='--', zorder=6))
+        ax.text(x - 0.5, 1.45, title, ha='center', **MONO | {'color': color, 'fontsize': 12, 'weight': 'bold'})
+
+    setup(1., 0.62, (0, 0), (0.62, 0.42), (12, 8), RIGHT, 'correct')
+    ax.text(-1.19, 0.8, 'projector', ha='center', **MONO)
+    label(ax, (1.35, -0.15), (1.3, -1.6), 'target', ha='center')
+    label(ax, (0.55, -0.42), (0.1, -1.6), 'sensor', ha='center')
+    label(ax, (1.72, -0.75), (2.35, -1.6), 'resin', ha='center')
+    setup(6.2, 0.2, (0.68, 0.), (0.5, 0.42), (3, 8), WRONG, 'four mistakes')
+    number(3.72, 0., 1)
+    number(6.95, 0.22, 2)
+    number(7.42, 0., 3)
+    number(5.87, -0.62, 4)
+
+
 if __name__ == '__main__':
-    for function in (cylindrical, index_matched, square, double_cylindrical, custom, filter_corner, side, collimated, telecentric, single_lens):
+    for function in (check, cylindrical, index_matched, square, double_cylindrical, custom, filter_corner, side, collimated, telecentric, single_lens):
         save(function.__name__, function)

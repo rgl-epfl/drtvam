@@ -4,13 +4,13 @@ Performance Tips
 ================
 
 **The standard setup is already fast, no options are needed.** This is a collimated projector, a resin without scattering, and a sensor
-which is not specified. Dr.TVAM then uses the :ref:`fast mode <fast_mode>`, which is 5x to 6x faster than the general simulation with one ray per pixel, and prints
+which is not specified. Dr.TVAM then uses the :ref:`fast mode <fast_mode>`, which is about 5x faster than the general simulation with one ray per pixel, and prints
 
 .. code-block:: text
 
     Using the fast mode.
 
-For example, a benchy with a size of 4 mm, pixels of 0.02 mm and 400 patterns takes about 5 s in total on an NVIDIA RTX 3060. With the fast mode, all pixels which do not see the object are disabled automatically
+For example, a benchy with a size of 4 mm, pixels of 0.02 mm and 400 patterns takes about 4 s in total on an NVIDIA RTX 3060. With the fast mode, all pixels which do not see the object are disabled automatically
 (:ref:`filter_radon <performance_filter_radon>`), which reduces the time and the memory.
 
 Which options do I need?
@@ -175,25 +175,25 @@ Each row adds one option to the previous one. The quality is the same for all of
       - Speedup
       - Full command
     * - :ref:`Start <performance_start>` (``spp`` = 8)
-      - 119 s
+      - 123 s
       - 1x
-      - 125 s
+      - 129 s
     * - \+ :ref:`filter_radon <performance_filter_radon>`
-      - 61 s
+      - 63 s
       - 2.0x
-      - 66 s
+      - 67 s
     * - \+ :ref:`transmission_only <performance_transmission_only>`
-      - 41 s
+      - 42 s
       - 2.9x
-      - 45 s
+      - 46 s
     * - \+ :ref:`spp = 1 and regular_sampling <performance_spp>`
-      - 4.9 s
-      - 24x
-      - 8 s
+      - 3.1 s
+      - 40x
+      - 6 s
     * - \+ :ref:`fast_mode <fast_mode>`
-      - **0.9 s**
-      - **130x**
-      - **3.5 s**
+      - **0.6 s**
+      - **200x**
+      - **3.2 s**
 
 The first four rows need explicit options, because the fast mode would be automatic otherwise, see the sections below.
 
@@ -213,15 +213,15 @@ For larger prints, the optimization dominates. The benchy with 400 x 400 x 400 v
       - Dr.TVAM 0.10, with fast mode
     * - ``cylindrical``
       - 174 s
-      - 103 s (1.7x)
-      - **16 s (11x)**
+      - 60 s (2.9x)
+      - **10 s (17x)**
     * - ``index_matched``
       - 185 s
-      - 64 s (2.9x)
-      - **12 s (15x)**
+      - 37 s (5.0x)
+      - **8 s (23x)**
 
 All columns use ``filter_radon``, ``transmission_only``, ``regular_sampling`` and ``spp`` = 1. The speedups are relative to Dr.TVAM 0.9. Without the fast mode, version 0.10 is faster
-because of the :ref:`ray order <performance_ray_order>`.
+because of the :ref:`ray order <performance_ray_order>`, and because the :ref:`optimizer <optimizer>` needs only two instead of three simulations per step if there are no random rays.
 
 .. _performance_comparison:
 
@@ -238,17 +238,17 @@ All of them were measured on the same computer with an NVIDIA RTX 3060. **A comp
       - Glass vial
       - Full command
     * - **Dr.TVAM 0.10**, fast mode
-      - **13 s**
-      - **17 s**
-      - **19 s / 24 s**
+      - **9 s**
+      - **11 s**
+      - **13 s / 16 s**
     * - `SwissVAMyKnife.jl <https://github.com/EPFL-LAPD/SwissVAMyKnife.jl>`_ 0.3 (Julia)
       - 13 s
       - 21 s
       - 28 s / 36 s
     * - Dr.TVAM 0.10, without fast mode
-      - 64 s
-      - 103 s
-      - 71 s / 113 s
+      - 38 s
+      - 62 s
+      - 44 s / 69 s
     * - Dr.TVAM 0.9
       - 185 s
       - 174 s
@@ -580,7 +580,7 @@ histogram.
       - roughly proportional to ``resx``
       - A last resort for simple targets, because fine details are lost.
 
-For example, a sensor with 50 x 50 x 50 voxels reduces the optimization from 4.9 s to 1.5 s, and from 0.9 s to 0.2 s with the fast mode:
+For example, a sensor with 50 x 50 x 50 voxels reduces the optimization from 3.1 s to 1.0 s, and from 0.6 s to 0.14 s with the fast mode (the optimization also converges earlier):
 
 .. image:: resources/performance/histogram_low_sensor.png
   :width: 400
@@ -593,7 +593,7 @@ For example, a sensor with 50 x 50 x 50 voxels reduces the optimization from 4.9
 How many patterns?
 ~~~~~~~~~~~~~~~~~~
 The default is 400. The time is roughly proportional to it, and fewer are often sufficient. The benchy with a size of 4 mm (200 voxels
-per side, 40 steps, fast mode without ``filter_radon``) has an IoU of 1.0 for all of them:
+per side, 40 steps, fast mode) has an IoU of 1.0 for all of them:
 
 .. list-table::
     :widths: 30 14 14 14 14 14
@@ -606,11 +606,11 @@ per side, 40 steps, fast mode without ``filter_radon``) has an IoU of 1.0 for al
       - 600
       - 1000
     * - Time
-      - 2.3 s
-      - 3.6 s
-      - 6.0 s
-      - 8.8 s
-      - 13.9 s
+      - 0.7 s
+      - 1.0 s
+      - 1.7 s
+      - 2.4 s
+      - 3.8 s
 
 See the :ref:`background <performance_background>` for the theoretical limit. If you :ref:`limit the brightness of the patterns
 <sparsity_tips>`, more patterns help, because the same light can be distributed to more pixels.
