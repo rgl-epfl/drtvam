@@ -61,7 +61,8 @@ It takes the following parameters:
       - Order in which paths are traced: ``'pattern'`` (pattern by pattern),
         ``'slice'`` (projector row by row, all patterns of a row together) or
         ``'auto'``. Slice order keeps the dose writes of a projector in the GPU
-        cache, which is faster for dose volumes that do not fit in it. ``'auto'``
+        cache, which is faster for dose volumes that do not fit in it if there is
+        only one path per pixel. ``'auto'``
         uses slice order when the dose volume is larger than
         ``ray_order_min_mb`` (4 MB by default). See :ref:`performance_ray_order`.
 
@@ -104,7 +105,7 @@ Fast volume integrator (``fastvolumeintegrator``)
 -------------------------------------------------
 
 This integrator provides the same result as the volume integrator with
-``regular_sampling`` and ``transmission_only``, but it is around 10x faster. It
+``regular_sampling`` and ``transmission_only``, but it is 5x to 6x faster. It
 only supports collimated projectors, and vials without scattering whose cross
 section is the same for all z. The conditions are listed in :ref:`fast_mode`.
 An error is raised if the scene is not supported.
