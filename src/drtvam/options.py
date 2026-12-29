@@ -15,7 +15,7 @@ _SECTIONS = {'target', 'vial', 'projector', 'sensor', 'final_sensor', 'loss', 'o
 GENERAL = _SECTIONS | {
     'output', 'n_steps', 'fast_mode', 'filter_radon', 'spp_filter_radon', 'spp', 'spp_grad', 'spp_ref', 'regular_sampling',
     'transmission_only', 'max_depth', 'max_depth_ref', 'rr_depth', 'rr_depth_ref', 'progressive', 'time', 'print_time',
-    'export_wasserstein_distance'
+    'export_wasserstein_distance', 'ray_order'
 }
 TARGET = {'filename', 'size', 'scale_and_center', 'box_center_x', 'box_center_y', 'box_center_z'}
 MEDIUM = {'ior', 'extinction', 'albedo', 'phase'}

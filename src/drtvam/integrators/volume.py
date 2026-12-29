@@ -13,6 +13,7 @@ class VolumeIntegrator(TVAMIntegrator):
                 f'    {self.sample_time=},\n'
                 f'    {self.max_depth=},\n'
                 f'    {self.rr_depth=},\n'
+                f'    {self.ray_order=},\n'
                 ']')
 
     def render(self: mi.SamplingIntegrator,
@@ -36,7 +37,7 @@ class VolumeIntegrator(TVAMIntegrator):
 
         with dr.suspend_grad():
             sampler, spp = self.prepare(projector, seed, spp)
-            ray, Le, weight = self.sample_rays(scene, projector, sampler)
+            ray, Le, weight = self.sample_rays(scene, projector, sampler, self.sorted_pixels(projector, sensor))
 
             volume = sensor.compute_volume(scene)
             inv_vol = dr.select(volume != 0., dr.rcp(volume), 0.)
@@ -77,7 +78,7 @@ class VolumeIntegrator(TVAMIntegrator):
 
         with dr.suspend_grad():
             sampler, spp = self.prepare(projector, seed, spp)
-            ray, Le, weight = self.sample_rays(scene, projector, sampler)
+            ray, Le, weight = self.sample_rays(scene, projector, sampler, self.sorted_pixels(projector, sensor))
 
             volume = sensor.compute_volume(scene)
             inv_vol = dr.select(volume != 0., dr.rcp(volume), 0.)
@@ -116,7 +117,7 @@ class VolumeIntegrator(TVAMIntegrator):
         projector = scene.emitters()[0]
 
         sampler, spp = self.prepare(projector, seed, spp)
-        ray, Le, weight = self.sample_rays(scene, projector, sampler)
+        ray, Le, weight = self.sample_rays(scene, projector, sampler, self.sorted_pixels(projector, sensor))
 
         volume = sensor.compute_volume(scene)
         inv_vol = dr.select(volume != 0., dr.rcp(volume), 0.)
