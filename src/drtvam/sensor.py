@@ -392,8 +392,11 @@ class DDAVolumetricSensor(VolumetricSensor):
 
             sa = st - ss
             weight = self.replay_weight(attenuation, st, ss, t_prev, n_scat)
-            # Compute analytic absorption along the ray within the current voxel
-            contrib = dr.select(active, weight * sa / st * em * dr.exp(-st*t) * (1 - dr.exp(-st * dr.maximum(dt, 0.))), 0.)
+            # Compute analytic absorption along the ray within the current voxel. `1 - exp(-x)` has rounding errors for small `x`, i.e. for
+            # small voxels or a low absorption, so use its series there
+            x_dt = st * dr.maximum(dt, 0.)
+            absorbed = dr.select(x_dt < 0.02, x_dt * (1. - x_dt * (0.5 - x_dt * (1. / 6.))), 1. - dr.exp(-x_dt))
+            contrib = dr.select(active, weight * sa / st * em * dr.exp(-st * t) * absorbed, 0.)
             current_voxel_flat = current_voxel.x + current_voxel.y * grid_res.x + current_voxel.z * grid_res.x * grid_res.y
             if self.m_film.surface_aware:
                 idx = dr.select(inside_target, 2*current_voxel_flat, 2*current_voxel_flat+1)

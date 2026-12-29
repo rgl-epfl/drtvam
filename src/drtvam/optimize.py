@@ -10,12 +10,12 @@ import argparse
 import warnings
 from concurrent.futures import ThreadPoolExecutor
 
-from drtvam.checks import check_aliasing, check_config, check_memory, check_width, default_depth
+from drtvam.checks import check_aliasing, check_config, check_memory, check_width, default_depth, default_spp_ref
 from drtvam.config import complete_config, target_transform
 from drtvam.messages import colored, show_warning, warn
 from drtvam.geometry import geometries, occlusion_name
-from drtvam.utils import save_img, save_npz, save_vol, save_histogram, discretize, pattern_efficiencies, iou_loss, bhattacharyya_distance_coefficient
-from drtvam.utils import wasserstein_distance_volumes, calculate_absorbed_dose, mesh_positions_key
+from drtvam.utils import save_img, save_npz, save_vol, save_histogram, discretize, pattern_efficiencies, iou_thresholds, bhattacharyya_distance_coefficient
+from drtvam.utils import wasserstein_distance_volumes, calculate_absorbed_dose
 from drtvam.loss import losses
 from drtvam.lbfgs import LBFGS, LinearLBFGS
 from drtvam.integrators import fast
@@ -83,6 +83,8 @@ def fast_mode_reasons(config, scene):
     """Returns the reasons why the fast mode is not used, if `fast_mode` is not specified. The list is empty if it is used."""
     # The user wants something which is not possible with the fast mode
     reasons = [f"'{key}' = {config[key]}" for key in ('spp', 'spp_ref', 'spp_grad') if config.get(key, 1) != 1]
+    if 'psf_analysis' in config:
+        reasons.append("'psf_analysis', because the light of the whole area of a pixel is simulated")
 
     integrator = mi.load_dict({
         'type': 'volumeintegrator',
@@ -94,6 +96,65 @@ def fast_mode_reasons(config, scene):
     if not reasons and check_aliasing(config | {'fast_mode': True}, scene) is not None:
         reasons.append("different sizes of the pixels and the voxels")
     return reasons
+
+
+def is_deterministic(integrator, scene, sensor):
+    """Whether two simulations of the same patterns always have the same result, because no random numbers are used"""
+    # The modules are reloaded if the variant changes
+    from drtvam.integrators.volume import VolumeIntegrator
+    from drtvam.projector import CollimatedProjector
+    from drtvam.sensor import DDAVolumetricSensor
+
+    if isinstance(integrator, fast.FastVolumeIntegrator):
+        return True
+    medium, _ = integrator.parse_scene(scene)
+    scatters = not medium.is_homogeneous() or dr.any(medium.get_scattering_coefficients(mi.MediumInteraction3f())[0] != 0, axis=None)
+    rough = any(mi.has_flag(shape.bsdf().flags(), flag) for shape in scene.shapes()
+                for flag in (mi.BSDFFlags.GlossyTransmission, mi.BSDFFlags.DiffuseTransmission))
+    # Weak rays are stopped randomly after `rr_depth`
+    return bool(type(integrator) is VolumeIntegrator and integrator.regular_sampling and integrator.transmission_only
+                and not integrator.sample_time and integrator.max_depth <= integrator.rr_depth + 1 and not scatters and not rough
+                and type(sensor) is DDAVolumetricSensor and type(scene.emitters()[0]) is CollimatedProjector)
+
+
+class _KnownDose(dr.CustomOp):
+    """Same as `mi.render`, but the dose of the current patterns is already known. So only its derivative has to be simulated."""
+    def eval(self, volume, _, params, *args):
+        self.params, self.args = params, args
+        return mi.TensorXf(volume)
+
+    def backward(self):
+        scene, integrator, sensor, spp, seed = self.args
+        integrator.render_backward(scene, self.params, self.grad_out(), sensor=sensor, seed=seed, spp=spp)
+
+    def name(self):
+        return "KnownDose"
+
+
+def _nonzero(array):
+    indices = dr.compress(array > 0)
+    # Hack to get the result of compress to only use its actual size
+    return indices + dr.opaque(mi.UInt32, 0) if dr.width(indices) > 0 else indices
+
+
+def psf_pixels(entries, projector):
+    """Indices and intensities of the pixels in the option `psf_analysis`"""
+    if not isinstance(entries, (list, tuple)) or len(entries) == 0:
+        raise ValueError("'psf_analysis' has to be a list with at least one pixel, for example [{'x': 200, 'y': 200, 'index_pattern': 0, 'intensity': 1}].")
+    limits = {'x': projector.res.x, 'y': projector.res.y, 'index_pattern': projector.n_patterns}
+    for i, entry in enumerate(entries):
+        missing = [key for key in (*limits, 'intensity') if key not in entry]
+        if missing:
+            raise ValueError(f"'psf_analysis[{i}]' is not complete. Please add {' and '.join(repr(key) for key in missing)}.")
+        for key, limit in limits.items():
+            if entry[key] != int(entry[key]) or not 0 <= entry[key] < limit:
+                raise ValueError(f"'psf_analysis[{i}].{key}' = {entry[key]} is not possible. It has to be an integer from 0 to {limit - 1}.")
+
+    index = np.ravel_multi_index([[int(entry[key]) for entry in entries] for key in ('index_pattern', 'y', 'x')],
+                                 (projector.n_patterns, projector.res.y, projector.res.x))
+    # The same pixel can be in the list more than once
+    pixels, inverse = np.unique(index, return_inverse=True)
+    return pixels.astype(np.uint32), np.bincount(inverse, [entry['intensity'] for entry in entries]).astype(np.float32)
 
 
 def optimize(config, patterns_fwd=None):
@@ -137,7 +198,7 @@ def optimize(config, patterns_fwd=None):
     spp = config.get('spp', 4)
     spp_grad = config.get('spp_grad', spp)
     # A bit more accurate than the optimization, such that the result does not look worse than it is
-    spp_ref = config.get('spp_ref', 1 if fast_mode else 2 * spp)
+    spp_ref = config.get('spp_ref', 1 if fast_mode else default_spp_ref(config, spp))
     max_depth = config.get('max_depth', default_depth(config, scene, 6))
     max_depth_ref = config.get('max_depth_ref', default_depth(config, scene, 16))
     rr_depth = config.get('rr_depth', 6) # i.e. disabled by default
@@ -235,6 +296,10 @@ def optimize(config, patterns_fwd=None):
         target = discretize(scene, sensor=sensor)
         save_volume("target", target)
 
+    if 'psf_analysis' not in config and not dr.any((target[..., 0] if surface_aware else target).array > 0)[0]:
+        raise ValueError("The target does not contain the center of a single voxel of the sensor. Either it is smaller than a voxel, or it is outside of the "
+                         "sensor. Check 'target.size' and its position, and 'projector.pixel_size' or the 'sensor'. All lengths have to use the same unit.")
+
     patterns_key = 'projector.active_data'
     pixels_key = 'projector.active_pixels'
 
@@ -256,14 +321,17 @@ def optimize(config, patterns_fwd=None):
                 'print_time': time,
                 'transmission_only': transmission_only
             })
-            # `mi.render` returns the content of the film since Mitsuba 3.10, but this is not a volume
+            # `mi.render` returns the content of the film, but this is not a volume
             radon = radon_integrator.render(scene, spp=config.get('spp_filter_radon', 4))
 
-            active_pixels = dr.compress(radon.array > 0.) + dr.opaque(mi.UInt32, 0) # Hack to get the result of compress to only use its actual size
+            active_pixels = _nonzero(radon.array)
             dr.eval(active_pixels)
             del radon, radon_integrator
 
         visible = active_pixels.numpy()
+        if len(visible) == 0 and patterns_fwd is None:
+            raise ValueError("No pixel of the projector sees the target. Check the position of the target, and whether the light can reach it: all lengths, "
+                             "and the extinction, have to use the same unit.")
         total = projector.n_patterns * projector.res.x * projector.res.y
         print(f"{len(visible) / 1e6:.3g} of {total / 1e6:.3g} million pixels see the target ({len(visible) / total:.0%})."
               f"{' All others are disabled (filter_radon).' if filter_radon else ''}")
@@ -273,8 +341,6 @@ def optimize(config, patterns_fwd=None):
 
         if filter_radon:
             # Deactivate all other pixels
-            if len(active_pixels) == 0:
-                raise ValueError("No active pixels found in the Radon transform.")
             params[pixels_key] = active_pixels
             params[patterns_key] = dr.zeros(mi.Float, dr.width(active_pixels))
             params.update()
@@ -291,11 +357,11 @@ def optimize(config, patterns_fwd=None):
         } | config['filter_corner'])
         corner = corner_integrator.render(scene, spp=1)
 
-        active_pixels = dr.compress(corner.array > 0.) + dr.opaque(mi.UInt32, 0) # Hack to get the result of compress to only use its actual size
+        active_pixels = _nonzero(corner.array)
         dr.eval(active_pixels)
 
         if len(active_pixels) == 0:
-            raise ValueError("No active pixels found in the Radon transform.")
+            raise ValueError("'filter_corner' disables all pixels of the projector. Use a smaller 'filter_corner.radius'.")
 
         params[pixels_key] = active_pixels
         params[patterns_key] = dr.zeros(mi.Float, dr.width(active_pixels))
@@ -311,7 +377,7 @@ def optimize(config, patterns_fwd=None):
 
     # If not using the surface-aware discretization, we don't need the target shape anymore, so we just move it far away
     if not surface_aware:
-        params[mesh_positions_key(params, 'target.')] += 1e5
+        params['target.positions'] += 1e5
         params.update()
 
     loss_type = config['loss'].pop('type')
@@ -367,24 +433,9 @@ def optimize(config, patterns_fwd=None):
     elif "psf_analysis" in config:
         print("\nPSF analysis enabled.")
         print("Exporting ray tracing...")
-        # we simply loop over the entries specified in the json
-        number_rays_psf = len(config["psf_analysis"])
-        print("Number of traced pixels:", number_rays_psf)
-        params[patterns_key] = dr.ones(mi.UInt32, number_rays_psf)
-        params[pixels_key] = dr.zeros(mi.UInt32, number_rays_psf)
-
-        xres = config["projector"]["resx"]
-        yres = config["projector"]["resy"]
-        for (i, entry) in enumerate(config["psf_analysis"]):
-            assert entry["x"] < xres, "Invalid entry in psf_analysis: x out of bounds. Please check the configuration file."
-            assert entry["y"] < yres, "Invalid entry in psf_analysis: y out of bounds. Please check the configuration file."
-            assert entry["index_pattern"] < config["projector"]["n_patterns"], \
-                "Invalid entry in psf_analysis: index_pattern out of bounds. Please check the configuration file."
-
-            params[pixels_key][i] = \
-                xres * yres * entry["index_pattern"] + xres * entry["y"] + entry["x"]
-            params[patterns_key][i] *= entry["intensity"]
-
+        pixels, intensities = psf_pixels(config['psf_analysis'], projector)
+        print("Number of traced pixels:", len(pixels))
+        params[pixels_key], params[patterns_key] = mi.UInt32(pixels), mi.Float(intensities)
         params.update()
         print("Rendering final state...")
         vol_final = mi.render(scene, params, spp=spp_ref, integrator=integrator_final, sensor=final_sensor)
@@ -403,19 +454,28 @@ def optimize(config, patterns_fwd=None):
         return vol_final
     else:
         print("Optimizing patterns...")
+        # The optimizer already simulates the new patterns at the end of each step. This is only useful without random rays, because
+        # otherwise the optimizer would fit their noise
+        reuse_dose = optim_type == 'linear_lbfgs' and is_deterministic(integrator, scene, sensor)
+        execution_time = lambda history: sum(kernel.execution_time for kernel in history if kernel.type == dr.KernelType.JIT)
+
         pbar = trange(n_steps)
         for i in pbar:
             if progressive and i == 5:
                 integrator.max_depth = max_depth
+                reuse_dose = reuse_dose and is_deterministic(integrator, scene, sensor)
                 # Since max depth changes, it means that the forward model changes as well,
                 # which invalidates the gradient and parameter history for LBFGS optimizer, so we reset it.
                 if optim_type == 'lbfgs' or optim_type == 'linear_lbfgs':
                     opt.reset()
 
-            with dr.scoped_set_flag(dr.JitFlag.KernelHistory, True):
-                params.update(opt)
+            params.update(opt)
 
-                vol = mi.render(scene, params, integrator=integrator, sensor=sensor, spp=spp, spp_grad=spp_grad, seed=i)
+            with dr.kernel_history() as history:
+                if reuse_dose and opt.volume is not None:
+                    vol = dr.custom(_KnownDose, opt.volume, dict(params), params, scene, integrator, sensor, spp_grad, i)
+                else:
+                    vol = mi.render(scene, params, integrator=integrator, sensor=sensor, spp=spp, spp_grad=spp_grad, seed=i)
 
                 # output might be just the vol or something more complicated
                 # with inhibitors
@@ -424,37 +484,36 @@ def optimize(config, patterns_fwd=None):
                 mi.Log(mi.LogLevel.Debug, "[drtvam] Calling loss from optimize loop")
                 loss = loss_fn(fwd_outputs[0], target, params[patterns_key], *fwd_outputs[1:])
                 dr.eval(loss)
-                # Update progress bar with loss
-                pbar.set_postfix(loss=loss.numpy())
+                loss_hist[i] = loss.numpy().item()
 
-                # numpy conversion is necessary to store the loss value
-                # apparently in just loss.numpy() is deprecated since (Deprecated NumPy 1.25.)
-                loss_hist[i] = loss[0].numpy()
+            pbar.set_postfix(loss=loss_hist[i])
+            # Primal timing
+            timing_hist[i, 0] = execution_time(history)
 
-                # Primal timing
-                timing_hist[i, 0] = sum([h['execution_time'] for h in dr.kernel_history() if h['type'] == dr.KernelType.JIT])
+            if loss_hist[i] == 0:
+                print("Converged")
+                break
 
-                if dr.all(loss == 0):
-                    print("Converged")
-                    break
-
+            with dr.kernel_history() as history:
                 dr.backward(loss)
 
                 if optim_type == 'lbfgs':
-                    if not opt.step(loss):
-                        print("Converged")
-                        break
+                    converged = not opt.step(loss)
                 elif optim_type == 'linear_lbfgs':
-                    if not opt.step(vol, loss, physical_forward_model):
-                        print("Converged")
-                        break
+                    converged = not opt.step(vol, loss, physical_forward_model, projector.max_pattern_value if reuse_dose else None)
                 else:
                     opt.step()
+                    converged = False
 
-                # Clip patterns
-                opt[patterns_key] = dr.clip(dr.detach(opt[patterns_key]), 0, projector.max_pattern_value)
-                # Adjoint timing
-                timing_hist[i, 1] = sum([h['execution_time'] for h in dr.kernel_history() if h['type'] == dr.KernelType.JIT])
+                if not converged:
+                    # Clip patterns
+                    opt[patterns_key] = dr.clip(dr.detach(opt[patterns_key]), 0, projector.max_pattern_value)
+
+            if converged:
+                print("Converged")
+                break
+            # Adjoint timing
+            timing_hist[i, 1] = execution_time(history)
         params.update(opt)
         if isinstance(integrator, fast.FastVolumeIntegrator):
             integrator.clear_cache()
@@ -472,7 +531,8 @@ def optimize(config, patterns_fwd=None):
     # save also the compressed version normalized to [0, 255]
     # Step 1: Normalize the array to [0, 1]
     array = imgs_final.numpy()
-    max_intensity_pattern = np.max(array)
+    # Existing patterns can also be black
+    max_intensity_pattern = np.max(array) or 1.
     normalized_array = array / max_intensity_pattern
     pattern_efficiency, total_efficiency = pattern_efficiencies(array, visible)
     # Step 2: Scale to [0, 255]
@@ -492,7 +552,7 @@ def optimize(config, patterns_fwd=None):
             # test a range from 0 to 1.3
             print("Finding threshold for best IoU ...")
             thresholds = np.linspace(0, 1.3, 100)
-            ious = [iou_loss(polymerization, target, t)[0] for t in tqdm.tqdm(thresholds)]
+            ious = iou_thresholds(polymerization, target, thresholds)
             iou = max(ious)
             best_threshold = np.argmax(np.array(ious))
             best_threshold_normalized = thresholds[best_threshold] / max_intensity_pattern
@@ -522,7 +582,7 @@ def optimize(config, patterns_fwd=None):
     # test a range from 0 to 1.3
     print("Finding threshold for best IoU ...")
     thresholds = np.linspace(0, 1.3, 100)
-    ious = [iou_loss(polymerization, target, t)[0] for t in tqdm.tqdm(thresholds)]
+    ious = iou_thresholds(polymerization, target, thresholds)
     iou = max(ious)
     best_threshold = np.argmax(np.array(ious))
 

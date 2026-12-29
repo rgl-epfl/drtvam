@@ -1,3 +1,5 @@
+import zipfile
+
 import mitsuba as mi
 mi.set_variant('cuda_ad_mono', 'cuda_ad_rgb')
 import drjit as dr
@@ -5,7 +7,7 @@ import numpy as np
 import pytest
 from drtvam.utils import (_power_of_ten, bhattacharyya_distance_coefficient, get_mesh_transform, reshape_grid, save_img,
                           wasserstein_distance_volumes)
-from drtvam.utils import pattern_efficiencies, histogram, iou_loss, save_npz, save_vol
+from drtvam.utils import pattern_efficiencies, histogram, iou_loss, iou_thresholds, save_npz, save_vol
 
 def test_iou():
     target = mi.TensorXf([1,1,0,0], shape=(2,2))
@@ -36,6 +38,42 @@ def test_save_npz(tmp_path):
     assert file.files == ['patterns', 'integers']
     assert file['patterns'].dtype == np.float32 and np.array_equal(file['patterns'], array)
     assert file['integers'].dtype == np.uint8 and np.array_equal(file['integers'], (array * 255).astype(np.uint8))
+
+
+def test_save_large_npz(tmp_path):
+    """Large arrays are compressed in several blocks at the same time. Other programs have to be able to read them."""
+    rng = np.random.default_rng(0)
+    arrays = {
+        'smooth': np.sin(np.arange(3_000_000, dtype=np.float32)).reshape(300, 100, 100),
+        'noise': rng.integers(0, 256, 5_000_001, dtype=np.uint8),
+        'zero': np.zeros((2, 1_500_000), dtype=np.float32),
+        'empty': np.zeros((0, 3), dtype=np.float32),
+    }
+    save_npz(tmp_path / 'test.npz', **arrays)
+    file = np.load(tmp_path / 'test.npz')
+    assert all(file[name].dtype == array.dtype and np.array_equal(file[name], array) for name, array in arrays.items())
+    with zipfile.ZipFile(tmp_path / 'test.npz') as f:
+        # The checksums
+        assert f.testzip() is None
+        sizes = {info.filename: info.compress_size for info in f.infolist()}
+    assert sizes['zero.npy'] < 100_000 and sizes['smooth.npy'] < 12_000_000
+
+
+@pytest.mark.parametrize("variant", ['cuda_ad_mono', 'llvm_ad_mono'])
+def test_iou_thresholds(variant):
+    """Same as a separate calculation for each threshold"""
+    mi.set_variant(variant)
+    rng = np.random.default_rng(1)
+    target = (rng.random((7, 8, 9, 1)) > 0.6).astype(np.float32)
+    dose = (0.5 * target + rng.random(target.shape)).astype(np.float32)
+    # Some voxels are exactly at a threshold
+    dose[0, 0, :, 0] = np.float32(0.5)
+    thresholds = np.linspace(0, 1.6, 17)
+    result = iou_thresholds(mi.TensorXf(dose), mi.TensorXf(target), thresholds)
+    expected = [iou_loss(mi.TensorXf(dose), mi.TensorXf(target), threshold=threshold)[0] for threshold in thresholds]
+    assert np.allclose(result, np.ravel(expected), atol=1e-6)
+    # Nothing is printed
+    assert iou_thresholds(mi.TensorXf(0 * dose), mi.TensorXf(target), [0.5])[0] == 0
 
 
 @pytest.mark.parametrize("variant", ['cuda_ad_mono', 'llvm_ad_mono'])

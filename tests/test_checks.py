@@ -52,6 +52,11 @@ def square(**changes):
     ({'fast_mode': True}, []),
     ({'regular_sampling': True, 'spp': 1}, []),
     ({'vial': SCATTERING}, []),
+    # The radius of the target is 1.13
+    ({'vial': {'medium': {'extinction': 1.8}}}, []),
+    ({'vial': {'medium': {'extinction': 2.5}}}, ["absorbs too much light. Only 5.9%"]),
+    # The vial does not matter, because its absorption is the same for all angles
+    ({'vial': {'r_int': 40., 'r_ext': 50.}, 'projector': {'distance': 60}}, []),
     # Voxels and pixels
     ({'sensor': film(16, 16, 4)}, []),
     ({'sensor': film(32, 32, 4)}, ["are not cubes"]),

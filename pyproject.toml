@@ -10,9 +10,9 @@ authors = [
 ]
 description = "An inverse rendering framework for tomographic volumetric additive manufacturing"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 dependencies = [
-    "mitsuba>=3.9.1",
+    "mitsuba>=3.10.0",
     "numpy",
     "tqdm",
     "matplotlib",
