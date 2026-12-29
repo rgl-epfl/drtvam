@@ -3,7 +3,9 @@ mi.set_variant('cuda_ad_mono', 'cuda_ad_rgb')
 import drjit as dr
 import numpy as np
 import pytest
-from drtvam.utils import _power_of_ten, pattern_efficiencies, histogram, iou_loss, save_npz, save_vol
+from drtvam.utils import (_power_of_ten, bhattacharyya_distance_coefficient, get_mesh_transform, reshape_grid, save_img,
+                          wasserstein_distance_volumes)
+from drtvam.utils import pattern_efficiencies, histogram, iou_loss, save_npz, save_vol
 
 def test_iou():
     target = mi.TensorXf([1,1,0,0], shape=(2,2))
@@ -83,3 +85,45 @@ def test_pattern_efficiencies():
     assert pattern == pytest.approx(total)
     assert pattern_efficiencies(patterns, np.array([], dtype=np.uint32))[0] == 0
     assert pattern_efficiencies(0 * patterns, np.arange(24)) == (0, 0)
+
+
+def test_distances():
+    """Distances between the distributions of the dose inside and outside of the target"""
+    target = np.zeros((4, 5, 6), np.float32)
+    target[1:3] = 1
+    noise = np.random.default_rng(0).random(target.shape)
+    separated = mi.TensorXf(np.where(target > 0, .9, .2).astype(np.float32))
+    same = mi.TensorXf(noise.astype(np.float32))
+    target = mi.TensorXf(target)
+    assert wasserstein_distance_volumes(target, separated) == pytest.approx(.7, rel=1e-5)
+    assert wasserstein_distance_volumes(target, same) < .1
+    with np.errstate(divide='ignore'):
+        distance, coefficient = bhattacharyya_distance_coefficient(target, separated)
+    assert coefficient == 0 and distance == np.inf
+    distance, coefficient = bhattacharyya_distance_coefficient(target, mi.TensorXf(np.full(target.shape, .5, np.float32)))
+    assert coefficient == pytest.approx(1) and distance == pytest.approx(0, abs=1e-9)
+
+
+def test_mesh_transform():
+    """The largest side of the mesh gets the size, and its center is at the origin"""
+    filename = 'tests/files/box_hole.ply'
+    transform = get_mesh_transform(filename, mi.ScalarPoint3f(3), size=2.)
+    box = mi.load_dict({'type': 'ply', 'filename': filename, 'to_world': transform}).bbox()
+    assert np.max(np.array(box.extents())) == pytest.approx(2, rel=1e-5) and np.allclose(np.array(box.center()), 0, atol=1e-5)
+    with pytest.raises(ValueError, match='larger than'):
+        get_mesh_transform(filename, mi.ScalarPoint3f(1), size=2.)
+    with pytest.raises(ValueError, match='Unsupported extension'):
+        get_mesh_transform('mesh.stl', mi.ScalarPoint3f(1), size=2.)
+
+
+def test_images(tmp_path):
+    for shape in ((4, 5), (4, 5, 1), (4, 5, 3)):
+        image = np.random.default_rng(0).random(shape).astype(np.float32)
+        save_img(image, str(tmp_path / 'image.exr'))
+        assert np.array_equal(np.array(mi.Bitmap(str(tmp_path / 'image.exr'))).reshape(shape), image)
+    with pytest.raises(ValueError):
+        save_img(np.zeros((2, 2, 2, 2), np.float32), str(tmp_path / 'image.exr'))
+    with pytest.raises(ValueError):
+        save_vol([1, 2], str(tmp_path / 'image.exr'))
+    with pytest.raises(ValueError):
+        reshape_grid(np.zeros((2, 2)))

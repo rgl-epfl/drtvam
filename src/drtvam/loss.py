@@ -173,14 +173,7 @@ class LossInhibitor:
         if target.shape[-1] == 1:  # binary or grayscale target
             loss, loss_patterns = self.eval(x, target, patterns, x_inhibitor)
         elif target.shape[-1] == 2:  # Surface-aware discretization
-            # Here, the target defines the fractional inside/outside
-            # volumes of individual voxels.
-            w_in = target[..., 0] / (target[..., 0] + target[..., 1])
-            w_out = target[..., 1] / (target[..., 0] + target[..., 1])
-
-            loss = w_in * self.eval_in(x[..., 0]) +\
-                w_out * self.eval_out(x[..., 1])
-            loss_patterns = self.eval_sparsity(patterns)
+            raise ValueError("[Loss] The models for the inhibitor do not support a surface-aware sensor.")
         else:
             raise ValueError(f"[Loss] Received tensors of invalid shape: \
                              {target.shape}. The last dimension should be\

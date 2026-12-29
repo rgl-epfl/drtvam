@@ -1,111 +1,108 @@
+"""The gradient has to be the exact adjoint of the simulation, for all kinds of vials, projectors, sensors and resins"""
+import numpy as np
 import pytest
+
 import drtvam
 import mitsuba as mi
 import drjit as dr
+from drtvam.optimize import target_transform
 
-#TODO: test with analytic GT
-def build_scene(method):
-    d_ext = 16.77
-    d_int = 15.33
-    scene_dict = {
+RES, N_PATTERNS, PIXELS = 12, 6, 16
+MEDIUM = {'ior': 1.45, 'extinction': .3, 'albedo': 0.}
+SCATTERING = MEDIUM | {'extinction': .6, 'albedo': .5, 'phase': {'type': 'hg', 'g': .8}}
+GLASS = {'ior': 1.5, 'ior_surrounding': 1.33}
+OCCLUSION = {'filename': 'tests/files/occlusion.ply'}
+
+VIALS = {
+    'index_matched': ('IndexMatchedVial', {'r': 2.5}),
+    'cylindrical': ('CylindricalVial', {'r_int': 2.5, 'r_ext': 2.8} | GLASS),
+    'square': ('SquareVial', {'w_int': 5., 'w_ext': 5.6} | GLASS),
+    'double_cylindrical': ('DoubleCylindricalVial', {'r_int_outer': 2.5, 'r_ext_outer': 2.8, 'r_int_inner': .4, 'r_ext_inner': .6, 'ior_outer': 1.5,
+                                                     'ior_inner': 1.5, 'ior_inside_inner': 1.33, 'ior_surrounding': 1.33}),
+    'custom': ('CustomVial', {'filename_vial_outer': 'tests/files/cuvette_outer.ply', 'filename_vial_inner': 'tests/files/cuvette_inner.ply', 'ior': 1.5}),
+    'black_occlusion': ('SquareVial', {'w_int': 5., 'w_ext': 5.6, 'occlusions': [OCCLUSION]} | GLASS),
+    'glass_occlusion': ('SquareVial', {'w_int': 5., 'w_ext': 5.6, 'occlusions': [OCCLUSION | {'bsdf': {'type': 'dielectric', 'ext_ior': 1.45, 'int_ior': 1.5}}]} | GLASS),
+}
+PROJECTORS = {
+    'collimated': {},
+    'telecentric': {'aperture_radius': .3, 'focus_distance': 10.},
+    'lens': {'aperture_radius': .3, 'focus_distance': 10.},
+}
+
+
+def build_scene(vial='cylindrical', projector='collimated', sensor='dda', medium=MEDIUM, surface_aware=False, size=4., **options):
+    name, values = VIALS[vial]
+    patterns = np.random.default_rng(0).random((N_PATTERNS, PIXELS, PIXELS)).astype(np.float32)
+    patterns[patterns < .3] = 0
+    scene = {
         'type': 'scene',
-        'dmd': {
-            'type': 'collimated',
-            'patterns': mi.TensorXf(dr.linspace(mi.Float, 1, 10, 100*128*128), (100, 128, 128)),
-            'pixel_size': d_ext/128,
-            'motion': 'circular',
-            'distance': 1.5 * d_ext,
-        },
-        'sensor': {
-            'type': method,
-            'to_world': mi.ScalarTransform4f().scale(d_ext),
-            'film': {
-                'type': 'vfilm',
-                'resx': 128,
-                'resy': 128,
-                'resz': 128
-            }
-        },
-        'integrator': { 
-            'type': 'volumeintegrator',
-            'print_time': 1, # To match previous implementation
-            'max_depth': 32,
-            'rr_depth': 3,
-            'sample_time': True,
-        },
-        'vial_exterior': {
-            'type': 'cylinder',
-            'p0': [0., 0., -10.],
-            'p1': [0., 0.,  10.],
-            'radius': 0.5 * d_ext,
-            'bsdf': {
-                'type': 'dielectric',
-                'int_ior': 1.514
-            }
-        },
-        'vial_interior': {
-            'type': 'cylinder',
-            'p0': [0., 0., -10.],
-            'p1': [0., 0.,  10.],
-            'radius': 0.5 * d_int,
-            'bsdf': {
-                'type': 'dielectric',
-                'ext_ior': 1.514,
-                'int_ior': 1.4849
-            },
-            'interior': {
-                'type': 'homogeneous',
-                'sigma_t': 0.1,
-                'albedo': 0.5,
-                'phase': {'type': 'rayleigh'}
-            }
-        },
+        'projector': {'type': projector, 'patterns': mi.TensorXf(patterns), 'pixel_size': size / PIXELS, 'motion': 'circular', 'distance': 10.}
+                     | PROJECTORS[projector] | options,
+        'sensor': {'type': sensor, 'to_world': mi.ScalarTransform4f().scale([size, size, size / 2]),
+                   'film': {'type': 'vfilm', 'resx': RES, 'resy': RES, 'resz': RES // 2, 'surface_aware': surface_aware}},
     }
-    if method == 'ratio':
-        scene_dict['sensor']['majorant'] = 10.
+    if sensor == 'ratio':
+        scene['sensor']['majorant'] = 5.
+    if surface_aware:
+        scene['target'] = {'type': 'ply', 'filename': 'tests/files/box_hole.ply', 'to_world': target_transform({'filename': 'tests/files/box_hole.ply', 'size': 2.5})[0], 'bsdf': {'type': 'null'}}
+    return mi.load_dict(scene | getattr(drtvam.geometry, name)(values | {'medium': dict(medium)}).to_dict())
 
-    return mi.load_dict(scene_dict)
+
+def check_adjoint(scene, tol=2e-4, spp=4, **options):
+    """<w, A p> = <A^T w, p>, if both use the same rays"""
+    params = mi.traverse(scene)
+    key = 'projector.active_data'
+    integrator = mi.load_dict({'type': 'volumeintegrator', 'max_depth': 12, 'rr_depth': 5} | options)
+    data = params[key].numpy().astype(np.float64)
+    dr.enable_grad(params[key])
+    params.update()
+    # `mi.render` does not allow the same seed for both
+    volume = integrator.render(scene, sensor=0, seed=3, spp=spp)
+    weights = np.random.default_rng(1).random(volume.shape).astype(np.float32)
+    integrator.render_backward(scene, params, mi.TensorXf(weights), sensor=0, seed=3, spp=spp)
+    dose, gradient = volume.numpy().astype(np.float64), params[key].grad.numpy()
+    assert np.all(np.isfinite(dose)) and np.all(np.isfinite(gradient)) and dose.max() > 0
+    assert np.vdot(weights, dose) == pytest.approx(gradient @ data, rel=tol)
+    return dose
+
 
 @pytest.mark.parametrize("variant", ["cuda_ad_mono", "llvm_ad_mono"])
-def test_reverse_ad(variant):
+@pytest.mark.parametrize("vial", VIALS)
+@pytest.mark.parametrize("medium", ['absorption', 'scattering'])
+def test_vials(variant, vial, medium):
     mi.set_variant(variant)
-    scene = build_scene('dda')
-    params = mi.traverse(scene)
-    param_key = 'dmd.active_data'
-    patterns = mi.TensorXf(params[param_key])
+    check_adjoint(build_scene(vial, medium=MEDIUM if medium == 'absorption' else SCATTERING))
 
-    _a = 1.0
-    eps = 1e-3
-    spp = 128
 
-    # FD gradient
-    a = mi.Float(_a)
-    params[param_key] = patterns * (a + eps)
-    params.update()
-    vol1 = mi.render(scene, params, spp=spp, seed=0)
-    loss1 = dr.mean(dr.square(vol1), axis=None)
+@pytest.mark.parametrize("variant", ["cuda_ad_mono"])
+@pytest.mark.parametrize("projector", PROJECTORS)
+@pytest.mark.parametrize("sensor", ['dda', 'ratio', 'delta'])
+def test_projectors_and_sensors(variant, projector, sensor):
+    mi.set_variant(variant)
+    check_adjoint(build_scene(projector=projector, sensor=sensor, medium=SCATTERING))
 
-    params[param_key] = patterns * (a - eps)
-    params.update()
-    vol2 = mi.render(scene, params, spp=spp, seed=0)
-    loss2 = dr.mean(dr.square(vol2), axis=None)
 
-    fd_grad = (loss1 - loss2) / (2 * eps)
+@pytest.mark.parametrize("variant", ["cuda_ad_mono"])
+@pytest.mark.parametrize("medium", ['absorption', 'scattering'])
+@pytest.mark.parametrize("options", [{'transmission_only': False}, {'regular_sampling': True}, {'sample_time': True}, {'print_time': 3.}])
+def test_options(variant, medium, options):
+    mi.set_variant(variant)
+    check_adjoint(build_scene(medium=MEDIUM if medium == 'absorption' else SCATTERING), **options)
 
-    # AD gradient
-    for method in ('dda', 'ratio', 'delta'):
-        scene = build_scene(method)
-        params = mi.traverse(scene)
-        a = dr.opaque(mi.Float, _a)
 
-        dr.enable_grad(a)
-        params[param_key] = a * patterns
-        params.update()
-
-        vol = mi.render(scene, params, spp=spp)
-
-        loss = dr.mean(dr.square(vol), axis=None)
-        dr.backward(loss)
-
-        assert dr.abs((a.grad - fd_grad) / fd_grad) < 2e-4
-
+@pytest.mark.parametrize("variant", ["cuda_ad_mono"])
+@pytest.mark.parametrize("medium", ['absorption', 'scattering'])
+@pytest.mark.parametrize("vial", ['cylindrical', 'square'])
+def test_surface_aware(variant, medium, vial):
+    """The first channel is the dose of the target, and the second one the dose around it"""
+    mi.set_variant(variant)
+    medium = MEDIUM if medium == 'absorption' else SCATTERING
+    dose = check_adjoint(build_scene(vial, medium=medium, surface_aware=True))
+    scene = build_scene(vial, medium=medium)
+    normal = mi.load_dict({'type': 'volumeintegrator', 'max_depth': 12, 'rr_depth': 5}).render(scene, sensor=0, seed=3, spp=4).numpy()
+    assert dose.shape == normal.shape[:3] + (2,)
+    # Average of both channels, weighted with the volumes. The rays are a bit different, because of the additional surfaces
+    volume = build_scene(vial, medium=medium, surface_aware=True)
+    volume = volume.sensors()[0].compute_volume(volume).numpy()
+    assert (dose * volume).sum() == pytest.approx(normal.sum() * volume.sum() / normal.size, rel=.01)
+    assert dose[..., 0].max() > 0 and np.all(dose[volume == 0] == 0)
