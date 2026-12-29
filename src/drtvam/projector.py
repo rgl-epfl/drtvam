@@ -54,10 +54,10 @@ class TVAMProjector(mi.Emitter):
             elif isinstance(props['patterns'], np.ndarray):
                 patterns = mi.TensorXf(props['patterns'])
             else:
-                raise ValueError("[self.__class__.__name__] patterns must be of type TensorXf")
+                raise ValueError(f"[{self.__class__.__name__}] patterns must be of type TensorXf")
 
             if len(patterns.shape) != 3:
-                raise ValueError(f"[self.__class__.__name__] Patterns must be 3D, but got a tensor of shape {patterns.shape}.")
+                raise ValueError(f"[{self.__class__.__name__}] Patterns must be 3D, but got a tensor of shape {patterns.shape}.")
 
             n, h, w = patterns.shape
             self.n_patterns = n
@@ -81,7 +81,7 @@ class TVAMProjector(mi.Emitter):
             cropy = props.get('cropy', resy)
             self.crop = mi.ScalarVector2i(cropx, cropy)
             if dr.any(self.crop > self.res):
-                raise ValueError(f"[self.__class__.__name__] Crop resolution ({self.crop}) must be smaller than the base resolution ({self.res}).")
+                raise ValueError(f"[{self.__class__.__name__}] Crop resolution ({self.crop}) must be smaller than the base resolution ({self.res}).")
 
             crop_offset_x = props.get('crop_offset_x', 0)
             crop_offset_y = props.get('crop_offset_y', 0)
@@ -102,15 +102,15 @@ class TVAMProjector(mi.Emitter):
 
         # Load projector motion
         if "motion" not in props:
-            raise ValueError(f"[self.__class__.__name__] Missing field 'motion'.")
+            raise ValueError(f"[{self.__class__.__name__}] Missing field 'motion'.")
         if isinstance(props['motion'], Motion):
             self.motion = props['motion']
         elif isinstance(props['motion'], str):
             if props['motion'] not in motions.keys():
-                raise ValueError(f"[self.__class__.__name__] Invalid motion type: {props['motion']}")
+                raise ValueError(f"[{self.__class__.__name__}] Invalid motion type: {props['motion']}")
             self.motion = motions[props['motion']](props)
         else:
-            raise ValueError(f"[self.__class__.__name__] motion must be either a dict or a Motion instance")
+            raise ValueError(f"[{self.__class__.__name__}] motion must be either a name or a Motion instance")
 
         self.m_flags = mi.EmitterFlags.DeltaDirection
         self.sample_to_camera = None
@@ -174,7 +174,7 @@ class CollimatedProjector(TVAMProjector):
         if isinstance(self.pixel_size, (int, float)): # Should this go to subclasses ?
             self.pixel_size = mi.Point2f(self.pixel_size)
         elif not isinstance(self.pixel_size, mi.Point2f):
-            raise ValueError("[self.__class__.__name__] pixel_size must be a float or a Point2f")
+            raise ValueError(f"[{self.__class__.__name__}] pixel_size must be a float or a Point2f")
 
         self.emitter_size = self.res * self.pixel_size
         aspect = self.res.x / self.res.y
@@ -210,7 +210,7 @@ class TelecentricProjector(TVAMProjector):
         if isinstance(self.pixel_size, (int, float)): # Should this go to subclasses ?
             self.pixel_size = mi.Point2f(self.pixel_size)
         elif not isinstance(self.pixel_size, mi.Point2f):
-            raise ValueError("[self.__class__.__name__] pixel_size must be a float or a Point2f")
+            raise ValueError(f"[{self.__class__.__name__}] pixel_size must be a float or a Point2f")
 
         self.emitter_size = self.res * self.pixel_size
         aspect = self.res.x / self.res.y

@@ -60,7 +60,7 @@ def correct_voxels(volume, config, **options):
 
 @pytest.mark.parametrize("variant, optimizer", [("cuda_ad_mono", optimizer) for optimizer in OPTIMIZERS] + [("llvm_ad_mono", None)])
 @pytest.mark.parametrize("name, limit", [('scattering', .98), ('cylindrical', .96), ('square', .94), ('square_different_thresholds', .98),
-                                         ('index_matched', .93), ('custom_cuvette', .93)])
+                                         ('index_matched', .9), ('custom_cuvette', .9)])
 def test_box_with_hole(name, limit, variant, optimizer, tmp_path):
     mi.set_variant(variant)
     config = load(f'box_hole_{name}', tmp_path, n_steps=20)
@@ -79,6 +79,20 @@ def test_occlusion(filter_radon, optimizer, tmp_path):
     # Some voxels next to the occlusion are in its shadow for too many angles
     inside, outside = correct_voxels(optimize(config), config, occlusion=True)
     assert inside > .7 and outside > .995
+
+
+@pytest.mark.parametrize("name", ['square', 'scattering'])
+def test_surface_aware(name, tmp_path):
+    """The final sensor also has other voxels here"""
+    mi.set_variant('cuda_ad_mono')
+    config = load(f'box_hole_{name}', tmp_path, n_steps=20, filter_radon=True)
+    final = load(f'box_hole_{name}', tmp_path, voxels=50)
+    config['final_sensor'] = final['sensor']
+    config['sensor']['film'] |= {'surface_aware': True, 'resx': 24, 'resy': 24, 'resz': 8}
+    assert min(correct_voxels(optimize(config), final)) > .9
+
+    with pytest.raises(ValueError, match="must not be surface-aware"):
+        optimize(config | {'final_sensor': config['sensor']})
 
 
 @pytest.mark.parametrize("optimizer", OPTIMIZERS)

@@ -388,6 +388,30 @@ def test_command_line(tmp_path, monkeypatch, capsys):
     assert np.load(tmp_path / 'final.npy').shape[:3] == (12, 36, 36)
 
 
+def test_command_line_forward_mode(tmp_path, monkeypatch):
+    """The dose of saved patterns is the same as after the optimization"""
+    from drtvam.optimize import main
+    config = merge(MINIMAL, {'target': {'filename': os.path.abspath(MINIMAL['target']['filename'])}, 'projector': SMALL,
+                             'output': str(tmp_path / 'optimized'), 'n_steps': 3, 'export_wasserstein_distance': True})
+    with open(tmp_path / 'config.json', 'w') as f:
+        json.dump(config, f)
+    optimize(config)
+    with open(tmp_path / 'optimized' / 'output_metrics.json') as f:
+        metrics = json.load(f)
+    target, dose = (np.load(tmp_path / 'optimized' / f'{name}.npy') for name in ('target', 'final'))
+    # The distance of two distributions which do not overlap much is the difference of their means
+    assert metrics['wasserstein_distance'] == pytest.approx(dose[target > 0].mean() - dose[target == 0].mean(), rel=.05)
+
+    args = ['drtvam', str(tmp_path / 'config.json'), '--forward_mode', '-D', f"output={tmp_path / 'forward'}"]
+    monkeypatch.setattr('sys.argv', args + ['--patterns', str(tmp_path / 'optimized' / 'patterns.npz')])
+    main()
+    assert np.allclose(np.load(tmp_path / 'forward' / 'final.npy'), dose, atol=1e-3)
+
+    monkeypatch.setattr('sys.argv', args)
+    with pytest.raises(ValueError, match="you must specify the patterns"):
+        main()
+
+
 def test_memory():
     assert check_memory(400 * 400 * 400, 200**3) is None
     assert "GB" in check_memory(400 * 1024 * 768, 200**3)

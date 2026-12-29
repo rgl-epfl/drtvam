@@ -151,3 +151,16 @@ def test_wrong_patterns(tmp_path):
     for patterns in (mi.TensorXf(np.zeros((2, 2), np.float32)), 3):
         with pytest.raises((ValueError, RuntimeError)):
             projector(patterns=patterns)
+
+
+def test_wrong_options():
+    """The messages contain the name of the plugin"""
+    mi.set_variant('cuda_ad_mono')
+    with pytest.raises((ValueError, RuntimeError), match=r"\[CollimatedProjector\] pixel_size must"):
+        projector(pixel_size='1')
+    with pytest.raises((ValueError, RuntimeError), match=r"\[TelecentricProjector\] pixel_size must"):
+        projector('telecentric', pixel_size='1')
+    with pytest.raises((ValueError, RuntimeError), match=r"\[CollimatedProjector\] motion must"):
+        projector(motion=3)
+    for kind in TYPES:
+        assert 'Projector' in str(projector(kind))
