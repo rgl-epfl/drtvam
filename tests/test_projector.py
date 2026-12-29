@@ -160,6 +160,8 @@ def test_wrong_options():
         projector(pixel_size='1')
     with pytest.raises((ValueError, RuntimeError), match=r"\[TelecentricProjector\] pixel_size must"):
         projector('telecentric', pixel_size='1')
+    with pytest.raises((ValueError, RuntimeError), match=r"\[CollimatedProjector\] With the specified crop offset"):
+        projector(cropx=2, crop_offset_x=1000)
     with pytest.raises((ValueError, RuntimeError), match=r"\[CollimatedProjector\] motion must"):
         projector(motion=3)
     for kind in TYPES:

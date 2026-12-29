@@ -87,7 +87,7 @@ class TVAMProjector(mi.Emitter):
             crop_offset_y = props.get('crop_offset_y', 0)
             self.crop_offset = mi.ScalarVector2i(crop_offset_x, crop_offset_y)
             if dr.any(self.crop_offset + self.crop > self.res):
-                raise ValueError(f"[self.__class__name__] With the specified crop offset ({self.crop_offset}), the cropped region ({self.crop}) extends beyond the base resolution ({self.res}).")
+                raise ValueError(f"[{self.__class__.__name__}] With the specified crop offset ({self.crop_offset}), the cropped region ({self.crop}) extends beyond the base resolution ({self.res}).")
 
             self.active_data = dr.zeros(mi.Float, self.n_patterns * dr.prod(self.crop))
 
