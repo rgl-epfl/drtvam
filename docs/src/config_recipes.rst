@@ -32,7 +32,7 @@ All other options have defaults, see the :ref:`list of all options <basic_usage>
     * - :ref:`change the refractive index of the vial <recipe_vial_ior>`
       - ``vial.ior``
     * - :ref:`use a scattering resin <recipe_scattering>`
-      - ``albedo``, ``phase``, ``spp``, ``progressive``
+      - ``albedo``, ``phase``, ``spp``
     * - :ref:`use an LED or a lens projector <recipe_projector>`
       - ``projector.type``, ``aperture_radius``, ``spp``
     * - :ref:`print around an existing object <recipe_occlusions>`
@@ -227,17 +227,13 @@ For an absorption of 0.1 / mm and a scattering of 0.2 / mm:
     },
     "spp": 16,
     "n_steps": 40,
-    "progressive": true,
-    "max_depth": 20,
-    "max_depth_ref": 40,
     "filter_radon": true
 
 - ``phase`` is the angular distribution. ``hg`` is the Henyey-Greenstein function: ``g`` = 0 is isotropic, and values close to 1 are typical for cells (forward scattering).
 - ``spp`` has to be higher, because the directions are random. See :ref:`config_spp`. Increase it until the result does not change. In a small test with a stronger scattering of
   0.4 / mm, the IoU increased from 0.88 (``spp`` = 16) to 0.94 (``spp`` = 64).
-- ``progressive`` ignores almost all of the scattering for the first 5 steps, which is a good start for the optimization.
-- ``max_depth`` has to be larger than the number of scattering events of a ray. On average, this is scattering * length of the path, here 0.2 / mm * 14 mm = 3, but some
-  rays have many more. The surfaces of the vial also count. If the best threshold at the end is larger than 1, ``max_depth`` was probably too low.
+- Do not set ``max_depth``. By default, there is practically no limit for the number of scattering events of a ray. A lower limit is only faster if it is so
+  low that a part of the dose is missing, because weak rays are stopped randomly anyway (``rr_depth``).
 
 The fast mode does not support scattering, so it is switched off automatically and the optimization takes much longer. Start with larger voxels, see
 :ref:`recipe_resolution`. The contrast is lower than without scattering, so check the histogram.

@@ -85,8 +85,10 @@ def complete_config(config):
 
     if vial['type'] == 'double_cylindrical':
         # The light crosses six surfaces until it reaches the resin behind the inner vial
-        config.setdefault('max_depth', 8)
-        config.setdefault('rr_depth', config['max_depth'])
+        # A scattering resin needs much more, see `default_depth`
+        if not vial.get('medium', {}).get('albedo', 0.):
+            config.setdefault('max_depth', 8)
+            config.setdefault('rr_depth', config['max_depth'])
 
     for name in ('sensor', 'final_sensor'):
         if name == 'sensor' or name in config:

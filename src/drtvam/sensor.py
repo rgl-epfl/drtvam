@@ -3,6 +3,9 @@ import drjit as dr
 from .film import VolumetricFilm
 
 class VolumetricSensor(mi.Sensor):
+    # Does it only work if the medium scatters?
+    requires_scattering = False
+
     def __init__(self, props):
         super().__init__(props)
         if not isinstance(self.m_film, VolumetricFilm):
@@ -27,6 +30,19 @@ class VolumetricSensor(mi.Sensor):
 
     def resolution(self):
         return self.m_film.resolution()
+
+    @staticmethod
+    def replay_weight(attenuation, sigma_t, sigma_s, t_prev, n_scat):
+        """
+        Weight of a path before the current segment. Its value is the one of `attenuation`, but it can be derived with
+        respect to the coefficients of the medium.
+
+        Only the ratios to the detached coefficients are evaluated. `exp(sigma_t * t_prev)` and `sigma_s ** n_scat`
+        do not fit into single precision anymore for an optical depth above 88 or for many scattering events.
+        """
+        st, ss = dr.detach(sigma_t), dr.detach(sigma_s)
+        weight = dr.detach(attenuation) * dr.exp((st - sigma_t) * t_prev)
+        return weight * dr.select(ss != 0, (sigma_s / dr.select(ss != 0, ss, 1.)) ** n_scat, 1.)
 
     def accumulate(self,
                    ray,
@@ -110,6 +126,8 @@ class VolumetricSensor(mi.Sensor):
         return self.volumes
 
 class DeltaVolumetricSensor(VolumetricSensor):
+    requires_scattering = True
+
     def __init__(self, props):
         super().__init__(props)
 
@@ -159,10 +177,6 @@ class DeltaVolumetricSensor(VolumetricSensor):
 
         if dr.hint(mode == dr.ADMode.Forward, mode='scalar'):
             dr.set_grad(em, emitted.grad)
-            if dr.grad_enabled(mei.sigma_t):
-                dr.forward_to(mei.sigma_t, mei.sigma_s)
-            elif dr.grad_enabled(mei.sigma_s):
-                dr.forward_to(mei.sigma_s)
             dr.set_grad(ss, mei.sigma_s.grad)
             dr.set_grad(st, mei.sigma_t.grad)
 
@@ -170,8 +184,7 @@ class DeltaVolumetricSensor(VolumetricSensor):
         tr = dr.exp(-st * mei.t)
         tr_pdf = tr * st
         inv_pdf = dr.select(tr_pdf != 0, dr.detach(dr.rcp(tr_pdf)), 0.) # This is wrong if we don't sample free-flight distances proportional to transmittance
-        throughput = dr.detach(attenuation * dr.exp(st * t_prev)) * dr.exp(-st * t_prev)
-        throughput *= dr.select(ss != 0, ss**n_scat / dr.detach(ss**n_scat), 1.)
+        throughput = self.replay_weight(attenuation, st, ss, t_prev, n_scat)
 
         contrib = dr.select(active, throughput * sa * tr * inv_pdf * em, 0.)
         if dr.hint(mode == dr.ADMode.Primal, mode='scalar'):
@@ -223,16 +236,6 @@ class RatioVolumetricSensor(VolumetricSensor):
 
         n_interactions = mi.Float(0)
 
-        # Undo transmittance estimate from previous interactions, since we will recompute it
-        throughput = dr.detach(attenuation * dr.exp(mei.sigma_t * t_prev))
-        throughput *= dr.select(mei.sigma_s != 0, dr.rcp(dr.detach(mei.sigma_s) ** n_scat), 1.)
-
-        if is_forward:
-            if dr.grad_enabled(mei.sigma_t):
-                dr.forward_to(mei.sigma_t, mei.sigma_s)
-            elif dr.grad_enabled(mei.sigma_s):
-                dr.forward_to(mei.sigma_s)
-
         g_em = dr.zeros(mi.Float, dr.width(emitted))
         g_st = dr.zeros(mi.Spectrum, dr.width(emitted))
         g_ss = dr.zeros(mi.Spectrum, dr.width(emitted))
@@ -272,8 +275,7 @@ class RatioVolumetricSensor(VolumetricSensor):
                     dr.set_grad(ss, mei.sigma_s.grad)
 
             sa = st - ss
-            weight = throughput * dr.exp(-st * t_prev)
-            weight *= dr.select(ss != 0, ss ** n_scat, 1.)
+            weight = self.replay_weight(attenuation, st, ss, t_prev, n_scat)
             contrib = dr.select(active & is_inside_grid, weight * em * sa / st * (1 - st / self.majorant) ** n_interactions * st / self.majorant, 0.)
 
             if dr.hint(is_primal, mode='scalar'):
@@ -365,16 +367,6 @@ class DDAVolumetricSensor(VolumetricSensor):
         x = mi.Point3f(grid_start)
         remaining_dist = mi.Float(t_end - t_start)
 
-        # Undo transmittance estimate from previous interactions, since we will recompute it
-        throughput = dr.detach(attenuation * dr.exp(mei.sigma_t * t_prev))
-        throughput *= dr.select(mei.sigma_s != 0, dr.rcp(dr.detach(mei.sigma_s) ** n_scat), 1.)
-
-        if dr.hint(is_forward, mode='scalar'):
-            if dr.hint(dr.grad_enabled(mei.sigma_t), mode='scalar'):
-                dr.forward_to(mei.sigma_t, mei.sigma_s)
-            elif dr.hint(dr.grad_enabled(mei.sigma_s), mode='scalar'):
-                dr.forward_to(mei.sigma_s)
-
         g_em = dr.zeros(mi.Float, dr.width(emitted))
         g_ss = mi.Spectrum(0.)
         g_st = mi.Spectrum(0.)
@@ -399,8 +391,7 @@ class DDAVolumetricSensor(VolumetricSensor):
                     dr.set_grad(st, mei.sigma_t.grad)
 
             sa = st - ss
-            weight = throughput * dr.exp(-st * t_prev)
-            weight *= dr.select(ss != 0, ss ** n_scat, 1.)
+            weight = self.replay_weight(attenuation, st, ss, t_prev, n_scat)
             # Compute analytic absorption along the ray within the current voxel
             contrib = dr.select(active, weight * sa / st * em * dr.exp(-st*t) * (1 - dr.exp(-st * dr.maximum(dt, 0.))), 0.)
             current_voxel_flat = current_voxel.x + current_voxel.y * grid_res.x + current_voxel.z * grid_res.x * grid_res.y

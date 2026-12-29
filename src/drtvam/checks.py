@@ -25,6 +25,7 @@ def check_config(config, scene):
     if vertices is not None and len(vertices) > 0:
         messages += _check_diffusion(config, shapes, sensor, vertices)
     messages += _check_sampling(config)
+    messages += _check_depth(config, scene)
 
     if config['vial'].get('occlusions'):
         messages.append("The vial contains occlusions. Check that the target does not intersect them, and that it is not in their "
@@ -248,6 +249,40 @@ def _check_diffusion(config, shapes, sensor, vertices):
 
 def _is_regular(config):
     return config.get('regular_sampling', config.get('fast_mode', False))
+
+
+def scattering_events(config, scene):
+    """Average number of scattering events of a ray which crosses the whole resin."""
+    medium = config['vial'].get('medium', {})
+    interior = next((shape for shape in scene.shapes() if shape.interior_medium() is not None), None)
+    if interior is None:
+        return 0.
+    size = _to_numpy(interior.bbox().extents())[:2].max()
+    return float(size * medium.get('extinction', 0.) * medium.get('albedo', 0.))
+
+
+def default_depth(config, scene, default):
+    """
+    The value of `max_depth` if it is not specified. With scattering, each scattering event counts, and some rays need many more
+    than the average. A limit does not make it faster, because the Russian roulette stops the weak rays anyway. The value is only
+    finite such that there cannot be an endless loop.
+    """
+    return default if scattering_events(config, scene) == 0 else 10000
+
+
+def _check_depth(config, scene):
+    events = scattering_events(config, scene)
+    # With this value, a few percent of the dose are missing. The path is longer if the light changes its direction often
+    phase = config['vial'].get('medium', {}).get('phase', {})
+    g = phase.get('g', 0.) if phase.get('type') in ('hg', 'isotropic', 'rayleigh') else 1.
+    required = 5 + int(np.ceil(1.5 * events * (1 + events * (1 - g) / 10)))
+    # With 'progressive', only the first iterations use a lower value
+    small = [f"'{key}' = {config[key]}" for key in ('max_depth', 'max_depth_ref') if 0 <= config.get(key, required) < required]
+    if events == 0 or not small:
+        return []
+    return [f"{' and '.join(small)} {'is' if len(small) == 1 else 'are'} too small for this resin. Light which crosses the vial is scattered "
+            f"{events:.0f} times on average, and it disappears after 'max_depth' events. So the dose is too low, mostly at the side far from the "
+            f"projector. Use at least {required}, or remove the option to choose it automatically."]
 
 
 def _check_sampling(config):

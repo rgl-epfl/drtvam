@@ -10,7 +10,7 @@ import argparse
 import warnings
 from concurrent.futures import ThreadPoolExecutor
 
-from drtvam.checks import check_aliasing, check_config, check_memory, check_width
+from drtvam.checks import check_aliasing, check_config, check_memory, check_width, default_depth
 from drtvam.config import complete_config, target_transform
 from drtvam.messages import colored, show_warning, warn
 from drtvam.geometry import geometries, occlusion_name
@@ -138,7 +138,8 @@ def optimize(config, patterns_fwd=None):
     spp_grad = config.get('spp_grad', spp)
     # A bit more accurate than the optimization, such that the result does not look worse than it is
     spp_ref = config.get('spp_ref', 1 if fast_mode else 2 * spp)
-    max_depth = config.get('max_depth', 6)
+    max_depth = config.get('max_depth', default_depth(config, scene, 6))
+    max_depth_ref = config.get('max_depth_ref', default_depth(config, scene, 16))
     rr_depth = config.get('rr_depth', 6) # i.e. disabled by default
     time = config.get('time', 1.) # Print duration in seconds
     progressive = config.get('progressive', False)
@@ -174,7 +175,7 @@ def optimize(config, patterns_fwd=None):
         'transmission_only': transmission_only,
         'regular_sampling': regular_sampling
     } | ({'split_rows': True} if fast_mode else {'ray_order': ray_order})) for depth, rr in [(3 if progressive else max_depth, rr_depth),
-                         (config.get('max_depth_ref', 16), config.get('rr_depth_ref', 8))]]
+                         (max_depth_ref, config.get('rr_depth_ref', 8))]]
 
     if fast_mode:
         issues = _with_filenames(config, scene, fast.fast_mode_issues(scene, sensor, integrator))
