@@ -78,7 +78,7 @@ pip install git+https://github.com/rgl-epfl/drtvam
 - **[Scattering resins](https://drtvam.readthedocs.io/en/latest/plugin_reference/container.html)**, for example with cells or particles
 - **[Any vial](https://drtvam.readthedocs.io/en/latest/plugin_reference/container.html)**: round, square, double cylindrical, or your own mesh, with refraction and reflections
 - **[Overprinting](https://drtvam.readthedocs.io/en/latest/plugin_reference/container.html#occlusions)** onto or around existing parts which absorb, refract, reflect or scatter the light
-- **[Collimated, telecentric and lens projectors](https://drtvam.readthedocs.io/en/latest/plugin_reference/projector.html)**, for lasers and LEDs, and your own [motion of the container](https://drtvam.readthedocs.io/en/latest/plugin_reference/projector.html#motion-models) in Python
+- **[Collimated, telecentric and lens projectors](https://drtvam.readthedocs.io/en/latest/plugin_reference/projector.html)**, for lasers and LEDs
 - **[Surface-aware discretization](https://drtvam.readthedocs.io/en/latest/basic_usage.html)** for fine details with fewer voxels
 - **[Oxygen inhibition and diffusion](https://drtvam.readthedocs.io/en/latest/oxygen_inhibition.html)** during the print
 - **[Fast mode](https://drtvam.readthedocs.io/en/latest/performance_tips.html#fast-mode)**: more than 10x faster than Dr.TVAM 0.9 for collimated projectors without scattering, used automatically
