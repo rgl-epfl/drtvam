@@ -1,228 +1,145 @@
-import mitsuba as mi
-import drjit as dr
-import pytest
-import sys
-import os
-import json
+"""
+Optimizations of complete configurations.
 
-# sys.path.append(os.path.join(os.path.dirname(__file__), '../drtvam'))
+The configurations in `tests/files` are used with a lower resolution, such that each of them only needs a few seconds.
+"""
+import json
+import os
+
+import numpy as np
+import pytest
+
 import drtvam
-from drtvam.loss import *
-from drtvam.optimize import *
-from drtvam.utils import discretize
-import matplotlib.pyplot as plt
+import mitsuba as mi
+from drtvam.optimize import optimize
 
 # None = default optimizer (LinearLBFGS)
-OPTIMIZERS = [None,
-              {'type': 'lbfgs', 'wolfe': False},
-              {'type': 'lbfgs', 'wolfe': True}]
+OPTIMIZERS = [None, {'type': 'lbfgs', 'wolfe': False}, {'type': 'lbfgs', 'wolfe': True}]
+FILES = 'tests/files/'
 
 
-
-
-@pytest.mark.parametrize("fname", ['tests/files/double_cylindrical.json'])
-@pytest.mark.parametrize("variant", ["cuda_ad_mono"])
-@pytest.mark.parametrize("optimizer", OPTIMIZERS)
-def test_double_cylindrical(fname, variant, optimizer):
-    mi.set_variant(variant)
-
-    # Load the configuration file
-    with open(fname, 'r') as f:
+def load(name, output, voxels=40, n_patterns=72, **options):
+    """Load a configuration, and use larger pixels and voxels"""
+    with open(f'{FILES}{name}.json') as f:
         config = json.load(f)
-
-    config['output'] = os.path.dirname(os.path.abspath(fname))
-    if optimizer is not None:
-        config['optimizer'] = dict(optimizer)
-
-    # Save the configuration file in the output directory
-    os.makedirs(os.path.join(config['output'], "patterns"), exist_ok=True)
-    with open(os.path.join(config['output'], "opt_config.json"), 'w') as f:
-        json.dump(config, f, indent=4)
-
-    vol_final = optimize(config)
-
-    reference = 1.0 * (np.load("tests/files/target_hollow_gear.npy"))
-    almost_equal = np.isclose(reference, 1.0 * (vol_final.numpy() > 0.6))
-    percentage_correct = np.mean(almost_equal) * 100
-    assert percentage_correct > 99.0
+    projector, film = config['projector'], config['sensor']['film']
+    factor = film['resx'] / voxels
+    projector.update({'n_patterns': n_patterns, 'resx': round(projector['resx'] / factor), 'resy': round(projector['resy'] / factor),
+                      'pixel_size': projector['pixel_size'] * factor})
+    film.update({key: max(1, round(film[key] / factor)) for key in ('resx', 'resy', 'resz')})
+    return config | {'output': str(output)} | options
 
 
+def box_with_hole(config, occlusion=False):
+    """
+    The voxels which are completely inside and completely outside of the target. The occlusion is not a part of the target.
 
-@pytest.mark.parametrize("fname", ['tests/files/box_hole_occlusion.json',\
-                                   "tests/files/box_hole_occlusion_filter_radon.json"])
-@pytest.mark.parametrize("variant", ["cuda_ad_mono"])
-@pytest.mark.parametrize("optimizer", OPTIMIZERS)
-def test_square_hole_occlusion_optimization(fname, variant, optimizer):
-    mi.set_variant(variant)
-
-    # Load the configuration file
-    with open(fname, 'r') as f:
-        config = json.load(f)
-
-    config['output'] = os.path.dirname(os.path.abspath(fname))
-    if optimizer is not None:
-        config['optimizer'] = dict(optimizer)
-
-    # Save the configuration file in the output directory
-    os.makedirs(os.path.join(config['output'], "patterns"), exist_ok=True)
-    with open(os.path.join(config['output'], "opt_config.json"), 'w') as f:
-        json.dump(config, f, indent=4)
-
-    vol_final = optimize(config)
-
-    # voxelized reference
-    reference = np.zeros((50, 100, 100))
-    reference[5:45, 10:90, 10:90] = 1
+    This does not use the mesh, so it also checks the orientation.
+    """
+    sensor = config['sensor']
+    x, y, z = ((np.arange(sensor['film'][f'res{axis}']) + .5) / sensor['film'][f'res{axis}'] * sensor[f'scale{axis}'] - sensor[f'scale{axis}'] / 2
+               for axis in 'xyz')
+    z, y, x = np.meshgrid(z, y, x, indexing='ij')
+    results = []
+    for sign in (1, -1):
+        m, mz = sign * sensor['scalex'] / sensor['film']['resx'] / 2, sign * sensor['scalez'] / sensor['film']['resz'] / 2
+        target = (np.abs(x) < 2 - m) & (np.abs(y) < 2 - m) & (np.abs(z) < .5 - mz) & (np.hypot(x + 1, y) > 1 + 1.4 * m)
+        if occlusion:
+            target &= ~((np.abs(x) < 1 + m) & (np.abs(y) < .5 + m) & (np.abs(z) < .25 + mz))
+        results.append(target)
+    return results[0], ~results[1]
 
 
-    occlusion = np.zeros((50, 100, 100))
-    occlusion[15:35, 40:60, 30:70] = 1
-
-    reference = reference - occlusion
-
-    size = (100, 100)
-    radius = 20
-    center_x, center_y = 10 + radius, 50  # Center coordinates
-    # Create a meshgrid for the coordinates
-    y, x = np.meshgrid(np.arange(size[1]), np.arange(size[0]))
-
-    # Use the circle equation to create the circular mask
-    mask = (x - center_y) ** 2 + (y - center_x) ** 2 < (radius + 0.5) ** 2
-    # Initialize the array and apply the mask
-    array = np.zeros((50, 100, 100), dtype=int)
-    array[5:45, mask] = 1
-
-    reference[:, :, :] = (reference - array) > 0
-
-    almost_equal = np.isclose(reference, vol_final[:, :, :, 0] >
-                              (config['loss']["tl"] + config['loss']["tu"]) / 2)
-    percentage_correct = np.mean(almost_equal) * 100
-
-    # plt.show()
-    # plt.figure()
-    # plt.imshow(reference[25, :, :])
-    # plt.figure()
-    # plt.imshow(almost_equal[25, :, :])
-    # # plt.imshow(vol_final.numpy()[25, :, :, 0])
-    # plt.figure()
-    # plt.show()
-    print(percentage_correct)
-    assert percentage_correct > 97.0
-
-
-
-
-@pytest.mark.parametrize("fname", ['tests/files/box_hole_scattering.json',\
-                                   'tests/files/box_hole_cylindrical.json',\
-                                   'tests/files/box_hole_square.json',\
-                                   'tests/files/box_hole_square_different_thresholds.json',\
-                                   #'tests/files/box_hole_square_weighted_loss.json',\
-                                   'tests/files/box_hole_index_matched.json',\
-                                   'tests/files/box_hole_custom_cuvette.json'\
-                                   ])
-@pytest.mark.parametrize("variant", ["cuda_ad_mono", "llvm_ad_mono"])
-@pytest.mark.parametrize("optimizer", OPTIMIZERS)
-def test_square_hole_optimization(fname, variant, optimizer):
-    mi.set_variant(variant)
-
-    # Load the configuration file
-    with open(fname, 'r') as f:
-        config = json.load(f)
-
-    config['output'] = os.path.dirname(os.path.abspath(fname))
-    if optimizer is not None:
-        config['optimizer'] = dict(optimizer)
-
-    # Save the configuration file in the output directory
-    os.makedirs(os.path.join(config['output'], "patterns"), exist_ok=True)
-    with open(os.path.join(config['output'], "opt_config.json"), 'w') as f:
-        json.dump(config, f, indent=4)
-
-    vol_final = optimize(config)
-
-    # voxelized reference
-    reference = np.zeros((50, 100, 100))
-    reference[5:45, 10:90, 10:90] = 1
-    size = (100, 100)
-    radius = 20
-    center_x, center_y = 10 + radius, 50  # Center coordinates
-    # Create a meshgrid for the coordinates
-    y, x = np.meshgrid(np.arange(size[1]), np.arange(size[0]))
-
-    # Use the circle equation to create the circular mask
-    mask = (x - center_y) ** 2 + (y - center_x) ** 2 < (radius + 0.5) ** 2
-    # Initialize the array and apply the mask
-    array = np.zeros((50, 100, 100), dtype=int)
-    array[5:45, mask] = 1
-
-    reference[:, :, :] = (reference - array)
-
-    almost_equal = np.isclose(reference, vol_final[:, :, :, 0] >
-                              (config['loss']["tl"] + config['loss']["tu"]) / 2)
-    percentage_correct = np.mean(almost_equal) * 100
-
-
-    # scattering and custom cuvette works less well
-    if fname == 'tests/files/box_hole_scattering.json' or fname == 'tests/files/box_hole_custom_cuvette.json':
-        assert percentage_correct > 99.0
-    else:
-        assert percentage_correct > 99.0
-
-    # plt.figure()
-    # plt.figure()
-    # plt.imshow(almost_equal[:, 50, :])
-    # plt.show()
-    # plt.figure()
-    # plt.imshow(reference[:, 50, :])
-    # plt.figure()
-    # plt.imshow(vol_final.numpy()[:, 50, :, 0])
-    # plt.show()
-
-@pytest.mark.parametrize("max_pattern_value", [0.25, 0.5, 1.0])
-@pytest.mark.parametrize("variant", ["cuda_ad_mono"])
-@pytest.mark.parametrize("optimizer", OPTIMIZERS)
-def test_max_pattern_value(max_pattern_value, variant, optimizer, tmp_path):
-    mi.set_variant(variant)
-
-    with open('tests/files/box_hole_square.json', 'r') as f:
-        config = json.load(f)
-
-    config['output'] = str(tmp_path)
-    if optimizer is not None:
-        config['optimizer'] = dict(optimizer)
-    config['projector']['max_pattern_value'] = max_pattern_value
-    os.makedirs(os.path.join(config['output'], "patterns"), exist_ok=True)
-
-    optimize(config)
-
-    patterns = np.load(os.path.join(config['output'], "patterns.npz"))['patterns']
-
-    assert np.min(patterns) >= 0.0
-    assert np.max(patterns) <= max_pattern_value
-
-
-# These setups can reach negative or zero curvature, but LBFGS optimizers expect it to be positive to progress.
-# Hence, in this case we stop the optimization early to prevent patterns becoming NaN.
-@pytest.mark.parametrize("fname, overrides", [
-    ('tests/files/early_stopping.json', {}),
-    ('tests/files/box_hole_square.json',
-     {'optimizer': {'type': 'lbfgs', 'wolfe': True, 'init_alpha': 1.0}, 'n_steps': 300}),
-])
-@pytest.mark.parametrize("variant", ["cuda_ad_mono"])
-def test_early_stopping(fname, overrides, variant, tmp_path):
-    mi.set_variant(variant)
-
-    with open(fname, 'r') as f:
-        config = json.load(f)
-    config.update(overrides)
-    config['output'] = str(tmp_path)
-    os.makedirs(os.path.join(config['output'], "patterns"), exist_ok=True)
-
-    vol_final = optimize(config)
-
-    patterns = np.load(os.path.join(config['output'], "patterns.npz"))['patterns']
-    assert not np.isnan(patterns).any()
-
-    target = np.load(os.path.join(config['output'], "target.npy"))
+def correct_voxels(volume, config, **options):
+    """Fraction of correct voxels in the target and in the resin around it"""
     threshold = (config['loss']['tl'] + config['loss']['tu']) / 2
-    assert np.mean((target > 0.5) == (vol_final.numpy() > threshold)) * 100 > 99.0
+    inside, outside = box_with_hole(config, **options)
+    printed = volume.numpy()[..., 0] > threshold
+    return np.mean(printed[inside]), np.mean(~printed[outside])
+
+
+@pytest.mark.parametrize("variant, optimizer", [("cuda_ad_mono", optimizer) for optimizer in OPTIMIZERS] + [("llvm_ad_mono", None)])
+@pytest.mark.parametrize("name, limit", [('scattering', .98), ('cylindrical', .96), ('square', .94), ('square_different_thresholds', .98),
+                                         ('index_matched', .9), ('custom_cuvette', .9)])
+def test_box_with_hole(name, limit, variant, optimizer, tmp_path):
+    mi.set_variant(variant)
+    config = load(f'box_hole_{name}', tmp_path, n_steps=20)
+    if optimizer is not None:
+        config['optimizer'] = dict(optimizer)
+    assert min(correct_voxels(optimize(config), config)) > limit
+
+
+@pytest.mark.parametrize("optimizer", OPTIMIZERS)
+@pytest.mark.parametrize("filter_radon", [False, True])
+def test_occlusion(filter_radon, optimizer, tmp_path):
+    mi.set_variant('cuda_ad_mono')
+    config = load('box_hole_occlusion', tmp_path, filter_radon=filter_radon, n_steps=20)
+    if optimizer is not None:
+        config['optimizer'] = dict(optimizer)
+    # Some voxels next to the occlusion are in its shadow for too many angles
+    inside, outside = correct_voxels(optimize(config), config, occlusion=True)
+    assert inside > .7 and outside > .995
+
+
+@pytest.mark.parametrize("name", ['square', 'scattering'])
+def test_surface_aware(name, tmp_path):
+    """The final sensor also has other voxels here"""
+    mi.set_variant('cuda_ad_mono')
+    config = load(f'box_hole_{name}', tmp_path, n_steps=20, filter_radon=True)
+    final = load(f'box_hole_{name}', tmp_path, voxels=50)
+    config['final_sensor'] = final['sensor']
+    config['sensor']['film'] |= {'surface_aware': True, 'resx': 24, 'resy': 24, 'resz': 8}
+    assert min(correct_voxels(optimize(config), final)) > .9
+
+    with pytest.raises(ValueError, match="must not be surface-aware"):
+        optimize(config | {'final_sensor': config['sensor']})
+
+
+@pytest.mark.parametrize("optimizer", OPTIMIZERS)
+def test_double_cylindrical(optimizer, tmp_path):
+    mi.set_variant('cuda_ad_mono')
+    config = load('double_cylindrical', tmp_path, voxels=50, n_steps=20)
+    if optimizer is not None:
+        config['optimizer'] = dict(optimizer)
+    volume = optimize(config)
+    assert np.mean((volume.numpy() > 0.6) == np.load(f'{FILES}target_hollow_gear.npy')) > .99
+
+
+@pytest.mark.parametrize("max_pattern_value", [0.25, 0.5])
+@pytest.mark.parametrize("optimizer", OPTIMIZERS)
+def test_max_pattern_value(max_pattern_value, optimizer, tmp_path):
+    mi.set_variant('cuda_ad_mono')
+    config = load('box_hole_square', tmp_path, voxels=20, n_steps=8)
+    config['projector']['max_pattern_value'] = max_pattern_value
+    if optimizer is not None:
+        config['optimizer'] = dict(optimizer)
+    optimize(config)
+    patterns = np.load(tmp_path / 'patterns.npz')['patterns']
+    # The limit is reached, because these values are too low for this target
+    assert patterns.min() >= 0 and patterns.max() == pytest.approx(max_pattern_value)
+
+
+# These setups can reach negative or zero curvature, but the L-BFGS optimizers expect it to be positive.
+# In this case, the optimization stops early, such that the patterns do not become NaN.
+@pytest.mark.parametrize("name, options", [
+    ('early_stopping', {}),
+    ('box_hole_square', {'optimizer': {'type': 'lbfgs', 'wolfe': True, 'init_alpha': 1.0}, 'n_steps': 300}),
+])
+def test_early_stopping(name, options, tmp_path, capsys):
+    mi.set_variant('cuda_ad_mono')
+    config = load(name, tmp_path, voxels=50 if name == 'early_stopping' else 20, n_patterns=100, **options)
+    volume = optimize(config).numpy()
+    # It stops before the last step
+    assert 'Converged' in capsys.readouterr().out and np.load(tmp_path / 'loss.npy')[-1] == 0
+    assert not np.isnan(np.load(tmp_path / 'patterns.npz')['patterns']).any()
+    threshold = (config['loss']['tl'] + config['loss']['tu']) / 2
+    assert np.mean((np.load(tmp_path / 'target.npy') > .5) == (volume > threshold)) > .97
+
+
+@pytest.mark.parametrize("optimizer", [{'type': 'adam', 'lr': .05}, {'type': 'sgd', 'lr': 5e-3, 'momentum': .5}])
+def test_first_order_optimizers(optimizer, tmp_path):
+    mi.set_variant('cuda_ad_mono')
+    config = load('box_hole_cylindrical', tmp_path, voxels=20, n_steps=40, optimizer=optimizer)
+    optimize(config)
+    loss = np.load(tmp_path / 'loss.npy')
+    assert loss[-1] < .15 * loss[0]

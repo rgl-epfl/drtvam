@@ -98,6 +98,7 @@ Dr. TVAM 0.10.0
 -  Small fix in `filter_radon` for attenuation and reflections. See `[#84] <https://github.com/rgl-epfl/drtvam/pull/84>`_.
 - `resx` and `resy` were swapped in the volumetric film. See `[#83] <https://github.com/rgl-epfl/drtvam/pull/83>`_.
 - Energy was not preserved when rays entered a medium. Now we use `mi.BSDFContext(mi.TransportMode.Importance)`. See `[#81] <https://github.com/rgl-epfl/drtvam/pull/81>`_.
+  The dose in the resin is larger by the square of its refractive index than before, for example 2.25 times for 1.5. The distribution of the dose is the same.
 
 Dr. TVAM 0.9.0
 --------------

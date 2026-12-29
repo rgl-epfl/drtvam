@@ -638,7 +638,7 @@ def main():
 
     if args.forward_mode:
         # Forward mode: just project the patterns
-        if 'patterns' not in args:
+        if args.patterns is None:
             raise ValueError("In forward mode, you must specify the patterns file.")
         patterns = np.load(args.patterns)['patterns']
         optimize(config, patterns_fwd=patterns)
