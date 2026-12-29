@@ -4,6 +4,8 @@ import drtvam
 import mitsuba as mi
 import drjit as dr
 
+from drtvam.checks import check_config, default_depth, scattering_events
+
 KEY = 'projector.active_data'
 SIGMA_T, ALBEDO = 'printing_medium.sigma_t.value.value', 'printing_medium.albedo.value.value'
 VARIANTS = ["cuda_ad_mono", "llvm_ad_mono"]
@@ -166,6 +168,31 @@ def test_delta_without_scattering():
     with pytest.raises((ValueError, RuntimeError)) as error:
         integrator().render(scene, scene.sensors()[0], spp=1)
     assert 'purely absorptive' in str(error.value) + str(error.value.__cause__)
+
+
+@pytest.mark.parametrize("sigma_s, g", [(20., .986), (20., .9), (8., 0.)])
+def test_max_depth(sigma_s, g):
+    """The default of max_depth is large enough, and there is a warning if the own value is too small"""
+    mi.set_variant('cuda_ad_mono')
+    scene = build_scene(sigma_s=sigma_s, g=g)
+    medium = {'extinction': sigma_s + .1, 'albedo': sigma_s / (sigma_s + .1), 'phase': {'type': 'hg', 'g': g}}
+    config = {'vial': {'type': 'cylindrical', 'medium': medium, 'r_int': 1.2, 'r_ext': 1.4, 'ior': 1.5}, 'projector': {'type': 'collimated'}, 'spp': 4}
+    events = scattering_events(config, scene)
+    assert events == pytest.approx(2.4 * sigma_s, rel=1e-3)
+    total = lambda depth: mi.render(scene, integrator=integrator(max_depth=depth, rr_depth=8), spp=64).numpy().sum()
+    exact = total(100000)
+    assert total(default_depth(config, scene, 6)) == pytest.approx(exact, rel=1e-5)
+
+    warnings = lambda **options: [m for m in check_config(config | options, scene) if 'too small for this resin' in m]
+    assert not warnings() and not warnings(max_depth=-1) and not warnings(max_depth=1000)
+    message, = warnings(max_depth=20)
+    assert "'max_depth' = 20 is too small" in message and f'{events:.0f} times' in message
+    assert "'max_depth' = 10 and 'max_depth_ref' = 16 are too small" in warnings(max_depth=10, max_depth_ref=16)[0]
+    # Only little is missing without a warning
+    lowest = next(d for d in range(1000) if not warnings(max_depth=d))
+    assert .95 < total(lowest) / exact < 1
+    config['vial']['medium'] = {'extinction': .1}
+    assert default_depth(config, scene, 6) == 6 and not warnings(max_depth=3)
 
 
 def simple_simulation(sigma_s, sigma_a, g, radius, height, n=200000, half_width=.5, half_height=.25, sensor=1.):

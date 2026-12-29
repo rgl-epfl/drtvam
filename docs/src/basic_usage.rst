@@ -964,12 +964,14 @@ These are not in a section, but at the top level of the file.
       - Ignore the light which is reflected by the surfaces of the vial.
     * - ``max_depth``
       - int
-      - 6, ``double_cylindrical``: 8
+      - 6, ``double_cylindrical``: 8, scattering: 10000
       - Maximum number of events of a ray, where an event is a surface or a scattering event. Without scattering, 3 is sufficient for a single vial.
         ``double_cylindrical`` needs at least 7, because the ray passes 6 surfaces before it reaches the resin behind the inner vial. -1: no limit.
+        In a scattering resin, light which crosses the vial is scattered at least :math:`\sigma_s \cdot d` times on average (:math:`d` is the size of the resin), and some rays need many more events. So there is
+        practically no limit by default. A lower limit is only faster if it is so low that a part of the dose is missing, because ``rr_depth`` stops the weak rays anyway. There is a warning if your value is too small.
     * - ``max_depth_ref``
       - int
-      - 16
+      - 16, scattering: 10000
       - The same for the final dose.
     * - ``rr_depth``
       - int
