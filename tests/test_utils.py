@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from drtvam.utils import (_power_of_ten, bhattacharyya_distance_coefficient, get_mesh_transform, reshape_grid, save_img,
                           wasserstein_distance_volumes)
-from drtvam.utils import pattern_efficiencies, histogram, iou_loss, iou_thresholds, save_npz, save_vol
+from drtvam.utils import pattern_efficiencies, histogram, iou_loss, iou_thresholds, save_npz, save_npz_uint8, save_vol
 
 def test_iou():
     target = mi.TensorXf([1,1,0,0], shape=(2,2))
@@ -29,6 +29,17 @@ def test_iou():
 
     pred = mi.TensorXf([0.6, 0.6, 0.6,0], shape=(2,2))
     assert dr.all(iou_loss(pred, target, threshold=0.5) == 2/3)
+
+
+@pytest.mark.parametrize("maximum", [0.7312, 1., 0.])
+def test_save_npz_uint8(tmp_path, maximum):
+    patterns = np.random.default_rng(0).random((5, 7, 11), dtype=np.float32)
+    patterns *= maximum / patterns.max()
+    maximum = patterns.max() or 1.
+    save_npz_uint8(tmp_path / 'test.npz', patterns, maximum)
+    with np.load(tmp_path / 'test.npz') as file:
+        assert file.files == ['patterns'] and file['patterns'].dtype == np.uint8
+        assert np.array_equal(file['patterns'], (patterns / maximum * 255).astype(np.uint8))
 
 
 def test_save_npz(tmp_path):

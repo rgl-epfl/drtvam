@@ -74,11 +74,12 @@ Dr. TVAM 0.10.0
 - ``filter_radon`` is much faster with the fast mode, needs less memory, and prints how many pixels are active. The pixels are determined from the voxels of the target instead of its mesh.
 - Faster simulations without the fast mode: the rays are traced in another order. With one ray per pixel and 400 x 400 x 400 voxels, a complete optimization is 1.6x (glass vial) to 2.9x (index matched) faster. With several rays per pixel or scattering, there is almost no difference. It can be changed with ``ray_order``. See :ref:`performance_ray_order` and `[#80] <https://github.com/rgl-epfl/drtvam/pull/80>`_ by ``lnuic``.
 - Optimizations without random rays (fast mode, or ``regular_sampling`` with a collimated projector and without scattering) are 1.5x to 1.7x faster with the same result. The optimizer needs two instead of three simulations per step, see :ref:`optimizer`.
+- Saving large patterns is faster, and needs less than half of the memory (RAM). With 600 patterns of 768 x 1024 pixels, the program needed 13 to 27 s, and now 6 s. The reason were large copies of the patterns, for which Linux needed many seconds if the free memory was fragmented. The memory of the optimizer is also freed before, so there is no ``out of memory`` error of the GPU anymore after the optimization has finished.
 - Add a :ref:`comparison with other software <performance_comparison>`.
 - Warnings are yellow and red in the terminal. Set the environment variable ``NO_COLOR=1`` to disable the colors.
 - The warning about a projector which is not wide enough is exact for all vials now, because it uses the pixels which see the target. It contains the number of affected patterns.
 - Warn about options which do not exist, and suggest the right name. Before, most typing errors were ignored without a message.
-- Warn if an optimization probably needs more than 8 GB of memory.
+- Warn if an optimization probably needs more than 8 GB of memory. A slightly smaller setup can need only half of it, see :ref:`performance_memory`.
 - Fix a crash at the end of an optimization, if the ``fov`` of a ``lens`` projector is specified instead of ``pixel_size``.
 - ``pixel_size`` can also be an integer, and ``-Dsection.key=value`` also works if the section is not in the configuration file.
 - **Requires Mitsuba 3.10 and Dr.Jit 1.6.** Hence, also Python 3.10, and for the GPU an NVIDIA driver of version 535 or newer. In your own scripts, replace ``vertex_positions`` of a mesh by ``positions``.

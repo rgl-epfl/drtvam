@@ -419,9 +419,12 @@ def test_memory():
     assert "GB" in check_memory(1, 1000**3)
     assert "'filter_radon' = true" in check_memory(200e6, 200**3) and "filter_radon" not in check_memory(200e6, 200**3, filter_radon=True)
     # A shorter history helps
-    assert check_memory(200e6, 200**3) is not None
-    assert check_memory(200e6, 200**3, {'type': 'linear_lbfgs', 'm': 1}) is None
-    assert check_memory(200e6, 200**3, {'type': 'adam'}) is None
+    assert check_memory(130e6, 200**3) is not None
+    assert check_memory(130e6, 200**3, {'type': 'linear_lbfgs', 'm': 1}) is None
+    assert check_memory(130e6, 200**3, {'type': 'adam'}) is None
+    # Dr.Jit rounds the size of the arrays to a power of two. This example needs 11.8 GB (measured with fewer patterns, and extrapolated)
+    assert "roughly 12 GB" in check_memory(79.4e6, 550 * 286 * 440)
+    assert check_memory(66e6, 550 * 286 * 440) is None
 
 
 @pytest.mark.parametrize("changes, messages", [

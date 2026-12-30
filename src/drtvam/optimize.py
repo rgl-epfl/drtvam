@@ -14,7 +14,7 @@ from drtvam.checks import check_aliasing, check_config, check_memory, check_widt
 from drtvam.config import complete_config, target_transform
 from drtvam.messages import colored, show_warning, warn
 from drtvam.geometry import geometries, occlusion_name
-from drtvam.utils import save_img, save_npz, save_vol, save_histogram, discretize, pattern_efficiencies, iou_thresholds, bhattacharyya_distance_coefficient
+from drtvam.utils import save_img, save_npz, save_npz_uint8, save_vol, save_histogram, discretize, pattern_efficiencies, iou_thresholds, bhattacharyya_distance_coefficient
 from drtvam.utils import wasserstein_distance_volumes, calculate_absorbed_dose
 from drtvam.loss import losses
 from drtvam.lbfgs import LBFGS, LinearLBFGS
@@ -445,10 +445,7 @@ def optimize(config, patterns_fwd=None):
         np.save(os.path.join(output, "loss.npy"), loss_hist)
         np.save(os.path.join(output, "timing.npy"), timing_hist)
 
-        imgs_final = projector.patterns()
-        dr.eval(imgs_final)
-
-        save_patterns(imgs_final.numpy())
+        save_patterns(projector.patterns_numpy())
         wait_for_files()
 
         return vol_final
@@ -517,6 +514,8 @@ def optimize(config, patterns_fwd=None):
         params.update(opt)
         if isinstance(integrator, fast.FastVolumeIntegrator):
             integrator.clear_cache()
+        # The history of the optimizer needs most of the memory
+        opt = vol = fwd_outputs = loss = None
 
 
     print("Rendering final state...")
@@ -525,22 +524,12 @@ def optimize(config, patterns_fwd=None):
     polymerization = fwd_outputs[0]
 
 
-    imgs_final = projector.patterns()
-    dr.eval(imgs_final)
-
-    # save also the compressed version normalized to [0, 255]
-    # Step 1: Normalize the array to [0, 1]
-    array = imgs_final.numpy()
+    array = projector.patterns_numpy()
     # Existing patterns can also be black
     max_intensity_pattern = np.max(array) or 1.
-    normalized_array = array / max_intensity_pattern
     pattern_efficiency, total_efficiency = pattern_efficiencies(array, visible)
-    # Step 2: Scale to [0, 255]
-    scaled_array = normalized_array * 255
-    # Step 3: Convert to np.uint8
-    final_array = scaled_array.astype(np.uint8)
-    # The compression is slow for large patterns, so start with it
-    save(save_npz, "patterns_normalized_uint8.npz", patterns=final_array)
+    # Save also a compressed version, normalized to [0, 255]. The compression is slow for large patterns, so start with it
+    save(save_npz_uint8, "patterns_normalized_uint8.npz", array, max_intensity_pattern)
     save_patterns(array)
 
 
@@ -557,7 +546,7 @@ def optimize(config, patterns_fwd=None):
             best_threshold = np.argmax(np.array(ious))
             best_threshold_normalized = thresholds[best_threshold] / max_intensity_pattern
 
-            absorbed_dose = calculate_absorbed_dose(config_copy, total_efficiency, target, polymerization, imgs_final)
+            absorbed_dose = calculate_absorbed_dose(config_copy, total_efficiency, target, polymerization, projector.active_data)
 
             save_histogram(outs[0], target, os.path.join(output, "histogram_{}.png".format(outs[1])),
                            pattern_efficiency, total_efficiency, iou, thresholds, best_threshold, best_threshold_normalized, absorbed_dose)
@@ -598,7 +587,7 @@ def optimize(config, patterns_fwd=None):
     best_threshold_normalized = thresholds[best_threshold] / max_intensity_pattern
 
 
-    absorbed_dose = calculate_absorbed_dose(config_copy, total_efficiency, target, vol_final, imgs_final)
+    absorbed_dose = calculate_absorbed_dose(config_copy, total_efficiency, target, vol_final, projector.active_data)
 
     # convert all to float
     export_data = {
