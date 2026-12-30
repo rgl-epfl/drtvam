@@ -445,10 +445,7 @@ def optimize(config, patterns_fwd=None):
         np.save(os.path.join(output, "loss.npy"), loss_hist)
         np.save(os.path.join(output, "timing.npy"), timing_hist)
 
-        imgs_final = projector.patterns()
-        dr.eval(imgs_final)
-
-        save_patterns(imgs_final.numpy())
+        save_patterns(projector.patterns_numpy())
         wait_for_files()
 
         return vol_final
@@ -517,6 +514,8 @@ def optimize(config, patterns_fwd=None):
         params.update(opt)
         if isinstance(integrator, fast.FastVolumeIntegrator):
             integrator.clear_cache()
+        # The history of the optimizer needs most of the memory
+        opt = vol = fwd_outputs = loss = None
 
 
     print("Rendering final state...")
@@ -525,10 +524,7 @@ def optimize(config, patterns_fwd=None):
     polymerization = fwd_outputs[0]
 
 
-    imgs_final = projector.patterns()
-    dr.eval(imgs_final)
-
-    array = imgs_final.numpy()
+    array = projector.patterns_numpy()
     # Existing patterns can also be black
     max_intensity_pattern = np.max(array) or 1.
     pattern_efficiency, total_efficiency = pattern_efficiencies(array, visible)
@@ -550,7 +546,7 @@ def optimize(config, patterns_fwd=None):
             best_threshold = np.argmax(np.array(ious))
             best_threshold_normalized = thresholds[best_threshold] / max_intensity_pattern
 
-            absorbed_dose = calculate_absorbed_dose(config_copy, total_efficiency, target, polymerization, imgs_final)
+            absorbed_dose = calculate_absorbed_dose(config_copy, total_efficiency, target, polymerization, projector.active_data)
 
             save_histogram(outs[0], target, os.path.join(output, "histogram_{}.png".format(outs[1])),
                            pattern_efficiency, total_efficiency, iou, thresholds, best_threshold, best_threshold_normalized, absorbed_dose)
@@ -591,7 +587,7 @@ def optimize(config, patterns_fwd=None):
     best_threshold_normalized = thresholds[best_threshold] / max_intensity_pattern
 
 
-    absorbed_dose = calculate_absorbed_dose(config_copy, total_efficiency, target, vol_final, imgs_final)
+    absorbed_dose = calculate_absorbed_dose(config_copy, total_efficiency, target, vol_final, projector.active_data)
 
     # convert all to float
     export_data = {

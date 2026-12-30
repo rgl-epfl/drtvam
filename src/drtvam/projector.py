@@ -130,6 +130,12 @@ class TVAMProjector(mi.Emitter):
         dr.scatter(patterns.array, self.active_data, self.active_pixels)
         return patterns
 
+    def patterns_numpy(self):
+        """Same as `patterns().numpy()`, but does not need any memory of the GPU for the disabled pixels"""
+        patterns = np.zeros(self.size(), dtype=np.float32)
+        patterns.reshape(-1)[self.active_pixels.numpy()] = self.active_data.numpy()
+        return patterns
+
     def traverse(self, callback):
         callback.put("active_data", self.active_data, mi.ParamFlags.Differentiable)
         callback.put("active_pixels", self.active_pixels, mi.ParamFlags.NonDifferentiable)

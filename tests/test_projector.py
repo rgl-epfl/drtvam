@@ -134,6 +134,8 @@ def test_load_patterns(variant, tmp_path):
     # Without the dark pixels
     emitter = projector(patterns=mi.TensorXf(patterns), filter_nonzero=True)
     assert emitter.active_size() == np.count_nonzero(patterns) and np.array_equal(emitter.patterns().numpy(), patterns)
+    # The disabled pixels are black
+    assert np.array_equal(emitter.patterns_numpy(), patterns) and emitter.patterns_numpy().dtype == np.float32
 
 
 def test_wrong_patterns(tmp_path):
