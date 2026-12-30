@@ -181,6 +181,21 @@ def save_npz(path, **arrays):
                     f._compressor = _ParallelDeflate(pool)
                 np.lib.format.write_array(f, array, allow_pickle=False)
 
+def save_npz_uint8(path, patterns, maximum):
+    """
+    Same as `save_npz(path, patterns=(patterns / maximum * 255).astype(np.uint8))`, but it converts one pattern after the other.
+
+    The patterns can need several GB. If the free memory is fragmented, Linux needs many seconds to provide it for each large copy.
+    """
+    normalized = np.empty(patterns.shape[1:], patterns.dtype)
+    with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED, compresslevel=1) as file, file.open('patterns.npy', 'w', force_zip64=True) as f:
+        np.lib.format.write_array_header_1_0(f, {'descr': '|u1', 'fortran_order': False, 'shape': patterns.shape})
+        for pattern in patterns:
+            np.divide(pattern, maximum, out=normalized)
+            normalized *= 255
+            f.write(normalized.astype(np.uint8).tobytes())
+
+
 def save_vol(vol, path):
     if isinstance(vol, mi.TensorXf):
         vol = vol.numpy()

@@ -624,18 +624,21 @@ patterns with 1024 x 768 pixels, if ``filter_radon`` is disabled:
 
 .. code-block:: text
 
-    Warning: The optimization needs roughly 20 GB of memory, for 315 million active pixels and 4 million voxels. If this is too much, use
-    'filter_radon' = true, fewer patterns, a smaller 'm' of the optimizer, or larger pixels and voxels.
+    Warning: The optimization needs roughly 34 GB of memory, for 315 million active pixels and 4 million voxels. If this is too much, use
+    'filter_radon' = true, fewer patterns, a smaller 'm' of the optimizer, or larger pixels and voxels. The size of each array is rounded
+    up to a power of two, so slightly less than 67, 134 or 268 million pixels or voxels need only half of the memory of slightly more.
 
 A rough rule of thumb is
 
 .. code-block:: text
 
-    memory in bytes = 4 * (active pixels * (2 * m + 6) + 6 * voxels)
+    memory in bytes = round_up(4 * active pixels) * (2 * m + 6) + round_up(4 * voxels) * 6
 
 - The *active pixels* are the pixels of all patterns, i.e. ``n_patterns * resx * resy``. ``filter_radon`` disables most of them.
 - ``m`` is the length of the history of the optimizer (5 by default). Each step of it stores two additional copies of all patterns, which is
   most of the memory. ``adam`` and ``sgd`` do not have such a history, use 2 instead of ``2 * m``.
+- ``round_up`` is the next power of two, because Dr.Jit rounds the size of each array. So a small change can halve the memory. For example, 600 patterns
+  with 79 million active pixels need 8.6 GB for the patterns and the history, but 500 patterns with 66 million active pixels only 4.3 GB.
 
 So use ``filter_radon`` first (the default with the fast mode), since disabled pixels are not stored. The example above needs 5 GB with ``filter_radon``, and
 without it, it does not fit on a GPU with 12 GB. If this is not enough, reduce the history:
