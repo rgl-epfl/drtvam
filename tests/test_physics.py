@@ -1,7 +1,7 @@
 """
-Compare the simulation with analytic results, and with a small independent ray tracer in double precision.
+Compare the simulation with analytic results, and with a small independent simulation in double precision (`reference.py`).
 
-Except for `test_scattering`, all scenes only absorb light, and there is no randomness.
+There is no scattering, except for `test_scattering`.
 """
 import numpy as np
 import pytest
@@ -10,6 +10,7 @@ import drtvam
 import mitsuba as mi
 import drjit as dr
 from drtvam.geometry import geometries
+import reference as simulation
 
 VARIANTS = ['cuda_ad_mono', 'llvm_ad_mono']
 INTEGRATORS = ['volumeintegrator', 'fastvolumeintegrator']
@@ -21,14 +22,6 @@ VIALS = {
     'square': {'type': 'square', 'w_int': 7., 'w_ext': 8., 'ior': 1.54, 'medium': MEDIUM},
     'double_cylindrical': {'type': 'double_cylindrical', 'r_ext_outer': 6., 'r_int_outer': 5., 'r_ext_inner': 1.4,
                            'r_int_inner': 1., 'ior_outer': 1.54, 'ior_inner': 1.5, 'ior_inside_inner': 1.4, 'medium': MEDIUM},
-}
-# (is round, radius or half width, refractive index outside, refractive index inside, medium outside, medium inside)
-SURFACES = {
-    'index_matched': [(True, 5., 1., 1., False, True)],
-    'cylindrical': [(True, 6., 1., 1.54, False, False), (True, 5., 1.54, 1.48, False, True)],
-    'square': [(False, 4., 1., 1.54, False, False), (False, 3.5, 1.54, 1.48, False, True)],
-    'double_cylindrical': [(True, 6., 1., 1.54, False, False), (True, 5., 1.54, 1.48, False, True),
-                           (True, 1.4, 1.48, 1.5, True, False), (True, 1., 1.5, 1.4, False, False)],
 }
 PROJECTOR = {'type': 'collimated', 'n_patterns': 7, 'resx': 50, 'resy': 1, 'pixel_size': 0.17, 'motion': 'circular',
              'distance': 20.}
@@ -74,102 +67,13 @@ def pixel_position(i, n, pixel_size=PROJECTOR['pixel_size']):
     return (i + 0.5 - n / 2) * pixel_size
 
 
-def pixel_ray(k, i, n_patterns, resx, pixel_size, lens=False):
-    """The projector rotates around the z axis. Seen from the projector, the first column is on the left."""
-    angle = 2 * np.pi * k / n_patterns
-    direction = -np.array([np.cos(angle), np.sin(angle)])
-    offset = pixel_position(i, resx, pixel_size) * np.array([direction[1], -direction[0]])
-    if lens:
-        # All rays start at the same point, and the pixels are focused at the center of the vial
-        return -20 * direction, (offset + 20 * direction) / np.linalg.norm(offset + 20 * direction)
-    return offset - 20 * direction, direction
+def reference(vial, patterns, projector={}, center=CENTER, size=SIZE, res=RES, **options):
+    """Independent simulation of patterns with shape [n_patterns, resy, resx]"""
+    return simulation.simulate(VIALS.get(vial, vial) if isinstance(vial, str) else vial, PROJECTOR | projector, patterns, center, size, res, **options)
 
 
-def intersect(origin, direction, is_round, r):
-    """Distance to the next intersection, and the normal"""
-    if is_round:
-        b, c = origin @ direction, origin @ origin - r**2
-        if b**2 - c < 0:
-            return np.inf, None
-        candidates = [t for t in (-b - np.sqrt(b**2 - c), -b + np.sqrt(b**2 - c)) if t > 1e-9]
-        t = min(candidates, default=np.inf)
-        return t, (origin + t * direction) / r if t < np.inf else None
-    best = np.inf, None
-    for axis in range(2):
-        for side in (-r, r):
-            t = (side - origin[axis]) / direction[axis] if direction[axis] != 0 else np.inf
-            if 1e-9 < t < best[0] and abs(origin[1 - axis] + t * direction[1 - axis]) <= r:
-                best = t, np.eye(2)[axis] * np.sign(side)
-    return best
-
-
-def refract(direction, normal, n_out, n_in):
-    """Snell's law. Returns the new direction, and the transmitted power of unpolarized light (Fresnel)"""
-    cos_i = direction @ normal
-    # The normal shows outwards
-    n1, n2 = (n_out, n_in) if cos_i < 0 else (n_in, n_out)
-    tangent = direction - cos_i * normal
-    sin2 = (n1 / n2)**2 * (tangent @ tangent)
-    if sin2 >= 1:
-        return None, 0.
-    cos_t, cos_i = np.sqrt(1 - sin2), abs(cos_i)
-    r_s = (n1 * cos_i - n2 * cos_t) / (n1 * cos_i + n2 * cos_t)
-    r_p = (n1 * cos_t - n2 * cos_i) / (n1 * cos_t + n2 * cos_i)
-    return n1 / n2 * tangent + np.sign(direction @ normal) * cos_t * normal, 1 - (r_s**2 + r_p**2) / 2
-
-
-def reference(vial, patterns, center=CENTER, size=SIZE, res=RES, pixel_size=PROJECTOR['pixel_size'], lens=False, offset=None):
-    """
-    Independent simulation of one layer of patterns with shape [n_patterns, resx].
-
-    Mitsuba moves a ray slightly after each surface, so it does not hit the same surface again. `offset` does the same as the
-    versions before 3.10, and it is enabled for them by default.
-    """
-    if offset is None:
-        offset = OLD_OFFSET
-    lower, voxel = (center - size / 2)[:2], (size / res)[:2]
-    dose = np.zeros((res[1], res[0]))
-    for (k, i), power in np.ndenumerate(patterns):
-        origin, direction = pixel_ray(k, i, *patterns.shape, pixel_size, lens)
-        in_medium = False
-        while True:
-            hits = [intersect(origin, direction, *surface[:2]) for surface in SURFACES[vial]]
-            nearest = int(np.argmin([t for t, _ in hits]))
-            t, normal = hits[nearest]
-            if t == np.inf or power == 0:
-                break
-            if in_medium:
-                # Split the segment at all grid lines. Each part belongs to the voxel at its center.
-                lines = [(lower[a] + np.arange(res[a] + 1) * voxel[a] - origin[a]) / direction[a]
-                         for a in range(2) if direction[a] != 0]
-                distances = np.unique(np.clip(np.concatenate([[0, t], *lines]), 0, t))
-                points = origin + (0.5 * (distances[1:] + distances[:-1]))[:, None] * direction
-                x, y = np.floor((points - lower) / voxel).astype(int).T
-                inside = (x >= 0) & (x < res[0]) & (y >= 0) & (y < res[1])
-                np.add.at(dose, (y[inside], x[inside]), (-power * np.diff(np.exp(-SIGMA * distances)))[inside])
-                power *= np.exp(-SIGMA * t)
-            _, _, n_out, n_in, medium_out, medium_in = SURFACES[vial][nearest]
-            in_medium = medium_in if direction @ normal < 0 else medium_out
-            origin = origin + t * direction
-            direction, transmitted = refract(direction, normal, n_out, n_in)
-            power *= transmitted
-            if direction is None:
-                break
-            if offset:
-                origin += 1500 * 2.**-24 * (1 + np.abs(origin).max()) * np.sign(direction @ normal) * normal
-    # Area of a pixel (which emits `patterns` per area), divided by the volume of a voxel
-    return dose * PROJECTOR['pixel_size']**2 / np.prod(size / res)
-
-
-# Before version 3.10, Mitsuba moves all rays by ~1e-4 mm. This is known, and included in the reference.
-OLD_OFFSET = not hasattr(mi.SurfaceInteraction3f, 'p_err')
-
-
-def limit(integrator, vial):
-    if OLD_OFFSET:
-        # In round vials, the fast integrator uses the mean path of all angles. But the offset depends on the angle.
-        return 1e-5 if integrator == 'volumeintegrator' else 2e-4
-    # The offset is much smaller now, except for meshes
+def limit(vial):
+    # Mitsuba slightly moves the rays after each surface. This is only relevant for meshes
     return 1e-3 if vial == 'square' else 1e-4
 
 
@@ -184,9 +88,7 @@ def test_reference(variant, integrator, vial):
     mi.set_variant(variant)
     patterns = np.random.default_rng(0).random((7, 1, 50))
     dose = simulate(build_scene(VIALS[vial]), patterns, integrator)[0]
-    assert error(dose, reference(vial, patterns[:, 0])) < limit(integrator, vial)
-    # The error of the offset itself is small
-    assert error(dose, reference(vial, patterns[:, 0], offset=False)) < 2e-3
+    assert error(dose, reference(vial, patterns)[0]) < limit(vial)
 
 
 @pytest.mark.parametrize("variant", VARIANTS)
@@ -196,8 +98,8 @@ def test_other_projectors(variant, projector, vial):
     mi.set_variant(variant)
     patterns = np.random.default_rng(7).random((7, 1, 50))
     # With a tiny aperture, there is one ray per pixel again
-    scene = build_scene(VIALS[vial], {'type': projector, 'aperture_radius': 1e-6, 'focus_distance': 20.})
-    assert error(simulate(scene, patterns)[0], reference(vial, patterns[:, 0], lens=projector == 'lens')) < limit('volumeintegrator', vial)
+    options = {'type': projector, 'aperture_radius': 1e-6, 'focus_distance': 20.}
+    assert error(simulate(build_scene(VIALS[vial], options), patterns), reference(vial, patterns, options)) < limit(vial)
 
 
 @pytest.mark.parametrize("variant", VARIANTS)
@@ -210,7 +112,8 @@ def test_layers(variant, integrator):
     dose = simulate(build_scene(VIALS['cylindrical'], {'resy': 3}, center, size, (*RES[:2], 4)), patterns, integrator)
     assert np.all(dose[0] == 0)
     for z in range(1, 4):
-        assert error(dose[z], reference('cylindrical', patterns[:, 3 - z])) < limit(integrator, 'cylindrical')
+        assert error(dose[z], reference('cylindrical', patterns[:, 3 - z, None])[0]) < limit('cylindrical')
+    assert error(dose, reference('cylindrical', patterns, center=center, size=size, res=(*RES[:2], 4))) < limit('cylindrical')
 
 
 @pytest.mark.parametrize("variant", VARIANTS)
@@ -309,10 +212,9 @@ def test_scattering(variant, sensor):
     integrator = mi.load_dict({'type': 'volumeintegrator', 'regular_sampling': False, 'print_time': 1., 'max_depth': 64,
                                'rr_depth': 64})
     dose = mi.render(scene, params, integrator=integrator, spp=2048).numpy()[0, ..., 0]
-    # The rays are spread over the pixels, so use narrow pixels as reference
-    fine = np.repeat(patterns[:, 0], 5, axis=-1) / 5
-    expected = reference('index_matched', fine, CENTER, size, res, pixel_size=0.17 / 5)
-    assert error(dose, expected) < 5e-3
+    # The rays are spread over the pixels
+    expected = reference(VIALS['index_matched'] | {'medium': MEDIUM}, patterns, size=size, res=res, samples=100)
+    assert error(dose, expected[0]) < 5e-3
 
 
 @pytest.mark.parametrize("variant", VARIANTS)
@@ -344,3 +246,218 @@ def test_surface_aware(variant):
     inside[1:3, 4:12, 5:11] = True
     assert error(dose_split[..., 0], dose * inside) < 1e-4
     assert error(dose_split[..., 1], dose * ~inside) < 1e-4
+
+
+def scaled(values, factor):
+    """Use another unit for all lengths of a vial or a projector"""
+    lengths = ('r', 'w', 'height', 'distance', 'pixel_size', 'focus_distance', 'aperture_radius')
+    values = {key: value * factor if key.startswith(lengths) and not key.startswith('res') else value for key, value in values.items()}
+    if 'medium' in values:
+        values['medium'] = values['medium'] | {'extinction': values['medium']['extinction'] / factor}
+    return values
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+@pytest.mark.parametrize("factor", [1e-3, 0.1, 10., 1e3])
+@pytest.mark.parametrize("vial", VIALS)
+def test_units(variant, factor, vial):
+    """The unit of the lengths is arbitrary: the result is the same in meters and micrometers"""
+    mi.set_variant(variant)
+    rng = np.random.default_rng(8)
+    patterns, weights = rng.random((7, 1, 50)), rng.random(RES[::-1])
+    projectors = {integrator: {} for integrator in INTEGRATORS} | {'lens': {'type': 'lens', 'aperture_radius': 1e-6, 'focus_distance': 20.}}
+    for name, projector in projectors.items():
+        integrator = 'volumeintegrator' if name == 'lens' else name
+        expected = reference(vial, patterns, projector) / factor
+        config = VIALS[vial] | {'height': 100. if vial == 'square' else 40.}
+        scene = build_scene(scaled(config, factor), scaled(PROJECTOR | projector, factor), CENTER * factor, SIZE * factor)
+        assert error(simulate(scene, patterns, integrator), expected) < limit(vial)
+        assert np.isclose(np.sum(patterns * backproject(scene, weights, integrator)), np.sum(expected * weights), rtol=1e-3)
+
+
+CYLINDRICAL, SQUARE, DOUBLE = [VIALS[name] for name in ('cylindrical', 'square', 'double_cylindrical')]
+
+
+def with_medium(vial, **medium):
+    return vial | {'medium': vial['medium'] | medium}
+
+
+# Every size 10x smaller and 10x larger: (vial, changes of the projector and the sensor, largest error)
+SIZES = {
+    'thick wall': (CYLINDRICAL | {'r_ext': 16.}, {}, 1e-4),
+    'thin wall': (CYLINDRICAL | {'r_ext': 5.1}, {}, 1e-4),
+    'very thin wall': (CYLINDRICAL | {'r_ext': 5.001}, {}, 1e-4),
+    'thick square wall': (SQUARE | {'w_ext': 17.}, {}, 1e-3),
+    'thin square wall': (SQUARE | {'w_ext': 7.002}, {}, 1e-3),
+    'small vial': (CYLINDRICAL | {'r_int': 0.5, 'r_ext': 0.6}, {}, 1e-4),
+    'large vial': (CYLINDRICAL | {'r_int': 50., 'r_ext': 60.}, {'projector': {'distance': 200.}}, 2e-4),
+    'small square vial': (SQUARE | {'w_int': 0.7, 'w_ext': 0.8}, {}, 2e-3),
+    'large square vial': (SQUARE | {'w_int': 70., 'w_ext': 80.}, {'projector': {'distance': 200.}}, 1e-3),
+    'low vial': (CYLINDRICAL | {'height': 0.5}, {}, 1e-4),
+    'low square vial': (SQUARE | {'height': 0.5}, {}, 1e-4),
+    'thin capillary': (DOUBLE | {'r_ext_inner': 0.14, 'r_int_inner': 0.1}, {}, 1e-4),
+    'narrow gap': (DOUBLE | {'r_ext_inner': 4.5, 'r_int_inner': 4.4}, {}, 2e-4),
+    'small pixels': (CYLINDRICAL, {'projector': {'pixel_size': 0.017}}, 1e-4),
+    'large pixels': (CYLINDRICAL, {'projector': {'pixel_size': 1.7}}, 5e-4),
+    'large pixels, square vial': (SQUARE, {'projector': {'pixel_size': 1.7}}, 2e-3),
+    'small voxels': (CYLINDRICAL, {'size': SIZE * [0.1, 0.1, 1]}, 3e-4),
+    'large voxels': (CYLINDRICAL, {'size': SIZE * [10, 10, 1]}, 1e-4),
+    'one voxel': (CYLINDRICAL, {'res': (1, 1, 1), 'size': SIZE * [10, 10, 1]}, 1e-5),
+    'narrow voxels': (CYLINDRICAL, {'size': SIZE * [1, 0.1, 1]}, 5e-4),
+    'thin slice': (CYLINDRICAL, {'size': SIZE * [1, 1, 0.01]}, 1e-4),
+    'thick slice': (CYLINDRICAL, {'size': SIZE * [1, 1, 100]}, 1e-4),
+    'projector at the vial': (CYLINDRICAL, {'projector': {'distance': 6.001}}, 1e-4),
+    'projector far away': (CYLINDRICAL, {'projector': {'distance': 2000.}}, 2e-4),
+    'low absorption': (with_medium(CYLINDRICAL, extinction=1e-5), {}, 1e-4),
+    'high absorption': (with_medium(CYLINDRICAL, extinction=10.), {}, 1e-3),
+    'index matching bath': (CYLINDRICAL | {'ior_surrounding': 1.48}, {}, 5e-4),
+    'bath with a higher index': (CYLINDRICAL | {'ior_surrounding': 1.7}, {}, 2e-4),
+    'square vial in a bath': (SQUARE | {'ior_surrounding': 1.7}, {}, 1e-3),
+    'high index': (CYLINDRICAL | {'ior': 3.}, {}, 1e-4),
+    # The outer rays do not reach the resin
+    'total reflection': (with_medium(CYLINDRICAL, ior=1.05), {}, 3e-4),
+    'total reflection, square vial': (with_medium(SQUARE, ior=1.05), {}, 1e-3),
+    'total reflection, air inside': (DOUBLE | {'ior_inside_inner': 1.}, {}, 1e-4),
+}
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+@pytest.mark.parametrize("name", SIZES)
+def test_sizes(variant, name):
+    mi.set_variant(variant)
+    vial, options, largest = SIZES[name]
+    projector, size, res = options.get('projector', {}), options.get('size', SIZE), options.get('res', RES)
+    rng = np.random.default_rng(9)
+    patterns, weights = rng.random((7, 1, 50)), rng.random(res[::-1])
+    expected = reference(vial, patterns, projector, size=size, res=res)
+    assert expected.sum() > 0
+    scene = build_scene(vial, projector, size=size, res=res)
+    for integrator in INTEGRATORS:
+        dose = simulate(scene, patterns, integrator)
+        assert error(dose, expected) < largest, integrator
+        assert np.isclose(np.sum(patterns * backproject(scene, weights, integrator)), np.sum(dose * weights), rtol=1e-5), integrator
+
+
+def write_ply(filename, triangles):
+    with open(filename, 'w') as f:
+        f.write(f"ply\nformat ascii 1.0\nelement vertex {3 * len(triangles)}\nproperty float x\nproperty float y\nproperty float z\n"
+                f"element face {len(triangles)}\nproperty list uchar int vertex_indices\nend_header\n")
+        np.savetxt(f, triangles.reshape(-1, 3), '%.9g')
+        np.savetxt(f, np.insert(np.arange(3 * len(triangles)).reshape(-1, 3), 0, 3, axis=1), '%d')
+    return str(filename)
+
+
+def rotate(triangles, angle):
+    c, s = np.cos(angle), np.sin(angle)
+    return triangles @ np.array([[c, s, 0], [-s, c, 0], [0, 0, 1]])
+
+
+# A rotated plate through the whole vial, a small box, and a thin rod
+OBSTACLES = [rotate(simulation.box([1., 0.6, 30.], (1.5, 0.3, 0.)), 0.3), simulation.box([0.7, 0.7, 0.5], (-1.3, -1., 0.2)),
+             simulation.box([0.2, 0.3, 30.], (0.1, -2., 0.))]
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+@pytest.mark.parametrize("vial", VIALS)
+@pytest.mark.parametrize("obstacles", [[0], [1], [0, 1, 2]])
+def test_shadows(variant, vial, obstacles, tmp_path):
+    """Occlusions absorb all the light which hits them"""
+    mi.set_variant(variant)
+    rng = np.random.default_rng(10)
+    grid = {'size': SIZE * [1, 1, 3.4], 'res': (23, 20, 5)}
+    patterns, weights = rng.random((7, 3, 50)), rng.random((5, 20, 23))
+    occlusions = [{'filename': write_ply(tmp_path / f'{i}.ply', OBSTACLES[i])} for i in obstacles]
+    scene = build_scene(VIALS[vial] | {'occlusions': occlusions}, {'resy': 3}, **grid)
+    expected = reference(vial, patterns, obstacles=[(simulation.Mesh(OBSTACLES[i]), None, None, True, False) for i in obstacles], **grid)
+    # They are clearly visible
+    assert error(reference(vial, patterns, **grid), expected) > 0.05
+    dose = simulate(scene, patterns)
+    assert error(dose, expected) < limit(vial)
+    assert np.isclose(np.sum(patterns * backproject(scene, weights)), np.sum(dose * weights), rtol=1e-5)
+    with pytest.raises(Exception):
+        simulate(scene, patterns, 'fastvolumeintegrator')
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+@pytest.mark.parametrize("vial", VIALS)
+@pytest.mark.parametrize("ior", [1., 1.6])
+def test_transparent_object(variant, vial, ior, tmp_path):
+    """An object made of glass, or a hole filled with air, refracts the light. The fast mode supports this as well."""
+    mi.set_variant(variant)
+    patterns = np.random.default_rng(11).random((7, 1, 50))
+    n = MEDIUM['ior'] if vial != 'index_matched' else 1.48
+    occlusion = {'filename': write_ply(tmp_path / 'object.ply', OBSTACLES[0]), 'bsdf': {'type': 'dielectric', 'int_ior': ior, 'ext_ior': n}}
+    scene = build_scene(VIALS[vial] | {'occlusions': [occlusion]})
+    expected = reference(vial, patterns, obstacles=[(simulation.Mesh(OBSTACLES[0]), n, ior, True, False)])
+    assert error(reference(vial, patterns), expected) > 0.05
+    for integrator in INTEGRATORS:
+        assert error(simulate(scene, patterns, integrator), expected) < limit(vial)
+
+
+def simulate_random(scene, patterns, spp, seed=0, **options):
+    params = mi.traverse(scene)
+    params['projector.active_data'] = mi.Float(np.float32(patterns.ravel()))
+    params.update()
+    integrator = mi.load_dict({'type': 'volumeintegrator', 'print_time': 1., 'max_depth': 40, 'rr_depth': 40} | options)
+    return mi.render(scene, params, integrator=integrator, spp=spp, seed=seed).numpy()[..., 0].astype(np.float64)
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+@pytest.mark.parametrize("projector", ['telecentric', 'lens'])
+@pytest.mark.parametrize("vial", VIALS)
+@pytest.mark.parametrize("aperture", [0.1, 5., 15.])
+def test_aperture(variant, projector, vial, aperture):
+    """From an almost collimated beam to a cone with an angle of 34 degrees to its axis"""
+    mi.set_variant(variant)
+    patterns = np.zeros((3, 9, 9))
+    patterns[0, 4, 4], patterns[1, 2, 6], patterns[2, 7, 1] = 1., 0.5, 0.7
+    # The focus is not at the axis of rotation
+    options = {'type': projector, 'n_patterns': 3, 'resx': 9, 'resy': 9, 'pixel_size': 0.4, 'aperture_radius': aperture, 'focus_distance': 22.}
+    grid = {'size': np.array([8., 7.6, 6.]), 'res': (5, 4, 4)}
+    expected = reference(vial, patterns, options, samples=4000, **grid)
+    dose = simulate_random(build_scene(VIALS[vial], options, **grid), patterns, 2**17)
+    assert error(dose, expected) < 0.015
+    assert np.isclose(dose.sum(), expected.sum(), rtol=3e-3)
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+@pytest.mark.parametrize("vial", VIALS)
+def test_reflections(variant, vial, tmp_path):
+    """With `transmission_only` = false, the light which is reflected inside of the vial is not lost"""
+    mi.set_variant(variant)
+    patterns = np.random.default_rng(12).random((3, 1, 20))
+    options, grid = {'n_patterns': 3, 'resx': 20, 'pixel_size': 0.4}, {'size': np.array([8.1, 7.7, 0.4]), 'res': (4, 3, 1)}
+    config = with_medium(VIALS[vial], ior=1.2) | {'occlusions': [{'filename': write_ply(tmp_path / 'black.ply', OBSTACLES[0])}]}
+    obstacles = [(simulation.Mesh(OBSTACLES[0]), None, None, True, False)]
+    expected = reference(config, patterns, options, samples=300, obstacles=obstacles, reflections=True, **grid)
+    dose = simulate_random(build_scene(config, options, **grid), patterns, 2**17, transmission_only=False)
+    assert error(dose, expected) < 2.5e-3
+    if vial != 'index_matched':
+        # It is a small, but clear difference
+        assert error(reference(config, patterns, options, samples=300, obstacles=obstacles, **grid), expected) > 5e-3
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+@pytest.mark.parametrize("position, width", [(1.5, 2.), (0., 12.)])
+def test_target_outside_of_resin(variant, position, width, tmp_path):
+    """The target does not change the light, even if a part of it is within an object made of glass, or outside of the vial"""
+    mi.set_variant(variant)
+    patterns = np.random.default_rng(13).random((7, 1, 50))
+    occlusion = {'filename': write_ply(tmp_path / 'object.ply', OBSTACLES[0]), 'bsdf': {'type': 'dielectric', 'int_ior': 1.6, 'ext_ior': 1.48}}
+    film = {'type': 'vfilm', 'resx': RES[0], 'resy': RES[1], 'resz': 1, 'surface_aware': True}
+    vial = geometries['cylindrical'](CYLINDRICAL | {'occlusions': [occlusion]})
+    scene = mi.load_dict({
+        'type': 'scene',
+        'projector': PROJECTOR,
+        'sensor': {'type': 'dda', 'to_world': mi.ScalarTransform4f().translate(list(CENTER)).scale(list(SIZE)), 'film': film},
+        'target': {'type': 'cube', 'to_world': mi.ScalarTransform4f().translate([position, 0.1, 0.]).scale(width / 2), 'bsdf': {'type': 'null'}},
+    } | vial.to_dict())
+    params = mi.traverse(scene)
+    params['projector.active_data'] = mi.Float(np.float32(patterns.ravel()))
+    params.update()
+    integrator = mi.load_dict({'type': 'volumeintegrator', 'regular_sampling': True, 'print_time': 1., 'max_depth': 16, 'rr_depth': 16})
+    dose = mi.render(scene, params, integrator=integrator, spp=1).numpy().astype(np.float64)
+    volume = scene.sensors()[0].compute_volume(scene).numpy()
+    # Both channels are the average dose of the part of the voxel inside and outside of the target
+    total = (dose * volume).sum(axis=-1) / np.prod(SIZE / RES)
+    assert error(total, reference('cylindrical', patterns, obstacles=[(simulation.Mesh(OBSTACLES[0]), 1.48, 1.6, True, False)])) < 1e-3

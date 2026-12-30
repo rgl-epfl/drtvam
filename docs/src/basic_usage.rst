@@ -227,7 +227,7 @@ The default, so ``type`` is optional.
       - Refractive index around the vial. Usually it is 1, but not necessarily: use the value of the liquid if the vial is in a bath, for example 1.33 for water.
     * - ``height``
       - length
-      - 40
+      - 40, or more for large vials and targets
       - Height of the vial, centered at z = 0.
 
 .. _config_vial_square:
@@ -289,7 +289,7 @@ Use it together with ``filter_corner``, because the corners of a real cuvette ar
       - Refractive index around the vial. Usually it is 1, but not necessarily: use the value of the liquid if the vial is in a bath, for example 1.33 for water.
     * - ``height``
       - length
-      - 100
+      - 100, or more for large vials and targets
       - Height of the vial, centered at z = 0. The resin fills 90% of it.
 
 **filter_corner:** light through the round corners does not arrive where it is calculated. So this option disables all pixels whose rays hit the vial in the orange circles. It is at the top
@@ -370,7 +370,7 @@ The resin is between an outer and an inner vial. The inner vial contains somethi
       - Refractive index around the vial. Usually it is 1, but not necessarily: use the value of the liquid if the vial is in a bath, for example 1.33 for water.
     * - ``height``
       - length
-      - 40
+      - 40, or more for large vials and targets
       - Height of the vial, centered at z = 0.
 
 .. _config_vial_custom:
@@ -459,7 +459,7 @@ An idealized round vial in a perfect index matching bath. The light passes the s
       - The :ref:`resin <config_resin>`. ``medium.ior`` is optional and has no influence.
     * - ``height``
       - length
-      - 40
+      - 40, or more for large vials and targets
       - Height of the vial, centered at z = 0.
 
 There is no refraction, so ``ior`` and ``ior_surrounding`` have no influence. A real bath is never perfect. For a real print, it is more accurate to use
@@ -1085,7 +1085,10 @@ This is a list of pixels. Their light is simulated and saved in ``final.exr``. T
     ]
 
 All four entries are **required**: ``x`` and ``y`` are the column and the row of the pixel, ``index_pattern`` is the number of the pattern (all of them start at 0), and
-``intensity`` is the value of the pixel.
+``intensity`` is the value of the pixel. If the same pixel is in the list more than once, the values are added.
+
+The rays are distributed over the whole area of each pixel, so the :ref:`fast mode <fast_mode>` is not used. By default, there are 10000 rays per pixel. Increase ``spp_ref`` if the result is
+still noisy.
 
 .. _config_spp:
 

@@ -52,7 +52,7 @@ class VolumeIntegrator(TVAMIntegrator):
                 δL=None,
                 active=mi.Bool(True)
             ) * inv_vol
-            # Since Mitsuba 3.10, `mi.render` returns the content of the film
+            # `mi.render` returns the content of the film
             sensor.film().data = L
 
         return L
@@ -288,7 +288,8 @@ class VolumeIntegrator(TVAMIntegrator):
             total_t[active_medium | reached_surface] += dr.select(reached_surface, si.t, mei.t)
             attenuation[active] *= dr.detach(weight)
 
-            active_medium |= active_surface & (hit_target | (si.is_medium_transition() & (si.target_medium(ray.d) != None)))
+            # The target does not change the medium. It can also be outside of the resin, for example within an occlusion made of glass
+            active_medium |= active_surface & ((hit_target & reached_surface) | (si.is_medium_transition() & (si.target_medium(ray.d) != None)))
             active &= (active_surface | active_medium)
 
             depth[active & ~hit_target] += 1

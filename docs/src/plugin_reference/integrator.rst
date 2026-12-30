@@ -105,7 +105,7 @@ Fast volume integrator (``fastvolumeintegrator``)
 -------------------------------------------------
 
 This integrator provides the same result as the volume integrator with
-``regular_sampling`` and ``transmission_only``, but it is 5x to 6x faster. It
+``regular_sampling`` and ``transmission_only``, but it is about 5x faster. It
 only supports collimated projectors, and vials without scattering whose cross
 section is the same for all z. The conditions are listed in :ref:`fast_mode`.
 An error is raised if the scene is not supported.

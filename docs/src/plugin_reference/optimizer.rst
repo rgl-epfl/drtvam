@@ -129,6 +129,21 @@ we only need to compute it once for the search direction :math:`d`:
 Then, only the loss function :math:`\mathcal{L}` needs to be evaluated at each
 line search step, which is much faster than evaluating the full forward model.
 
+If there are no random rays (:ref:`fast mode <fast_mode>`, or a collimated projector with
+``regular_sampling`` and without scattering), Dr.TVAM also avoids the simulation
+at the beginning of each step. The new patterns must be between 0 and ``max_pattern_value``.
+Therefore, the full step :math:`x_1 = \mathrm{clip}(x + d)` is simulated instead of :math:`d`, and the line
+search is between :math:`x` and :math:`x_1`:
+
+.. math::
+   f(x + \alpha (x_1 - x)) = (1 - \alpha) f(x) + \alpha f(x_1)
+
+All these patterns are valid, so the dose :math:`f` of the final ones is already
+known in the next step. Hence, a step consists of two simulations instead of three:
+one for the line search, and one for the gradient. With random rays, this is not
+possible, because the patterns would be adapted to the noise of these rays.
+In Python, use ``step(vol, loss, fwd, maximum=...)`` and the attribute ``volume``.
+
 It takes the following parameters:
 
 .. list-table::

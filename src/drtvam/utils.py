@@ -2,6 +2,8 @@ import mitsuba as mi
 import drjit as dr
 import os
 import zipfile
+import zlib
+from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.ticker import NullFormatter
@@ -13,6 +15,27 @@ def iou_loss(pred, target, threshold=0.9):
     obj_mask = target.array > 0.
     thresholded = pred.array > threshold
     return mi.Float(dr.count(thresholded & obj_mask)) / dr.count(thresholded | obj_mask)
+
+
+def mesh_positions_key(params, prefix=''):
+    """Name of the vertex positions of a mesh in the parameters of the scene. Only for older scripts and the tutorials, use `prefix + 'positions'`."""
+    return prefix + 'positions'
+
+
+def iou_thresholds(pred, target, thresholds):
+    """Same as `iou_loss` for many increasing thresholds, but it reads the volumes only once"""
+    n = len(thresholds)
+    values = mi.Float(thresholds)
+    # Number of thresholds which are lower than the value
+    index = dr.binary_search(0, n, lambda i: dr.gather(mi.Float, values, dr.minimum(i, n - 1), i < n) < pred.array)
+    above = []
+    for mask in (target.array > 0., target.array <= 0.):
+        counts = dr.zeros(mi.UInt32, n + 1)
+        dr.scatter_add(counts, mi.UInt32(1), index, mask)
+        # All voxels with a value above each threshold
+        above.append(np.cumsum(counts.numpy()[::-1].astype(np.int64))[::-1])
+    (objects, *hits), (_, *wrong) = above
+    return np.array(hits) / np.maximum(objects + np.array(wrong), 1)
 
 
 def wasserstein_distance_volumes(target, vol):
@@ -128,11 +151,34 @@ def save_img(img, path):
         raise ValueError("Invalid image shape")
     bmp.write(path)
 
+class _ParallelDeflate:
+    """Same interface as `zlib.compressobj`, but compresses blocks of the data in parallel. The result is a normal deflate stream."""
+    BLOCK = 2**20
+
+    def __init__(self, pool):
+        self.pool = pool
+
+    @staticmethod
+    def _compress(block, end=zlib.Z_SYNC_FLUSH):
+        compressor = zlib.compressobj(1, zlib.DEFLATED, -zlib.MAX_WBITS)
+        return compressor.compress(block) + compressor.flush(end)
+
+    def compress(self, data):
+        data = memoryview(data)
+        return b''.join(self.pool.map(self._compress, (data[i:i + self.BLOCK] for i in range(0, len(data), self.BLOCK))))
+
+    def flush(self):
+        return self._compress(b'', zlib.Z_FINISH)
+
+
 def save_npz(path, **arrays):
     """Same as `np.savez_compressed`, but with a fast compression. The file size is almost the same for patterns."""
-    with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED, compresslevel=1) as file:
+    with ThreadPoolExecutor(min(16, os.cpu_count() or 1)) as pool, zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED, compresslevel=1) as file:
         for name, array in arrays.items():
             with file.open(name + '.npy', 'w', force_zip64=True) as f:
+                # This is not a public attribute of Python. Without it, the file is the same, but the compression is slower
+                if hasattr(f, '_compressor'):
+                    f._compressor = _ParallelDeflate(pool)
                 np.lib.format.write_array(f, array, allow_pickle=False)
 
 def save_vol(vol, path):
@@ -210,11 +256,6 @@ def save_histogram(vol, target, filename, pattern_efficiency, total_efficiency, 
     plt.savefig(f"{base_filename}.png", dpi=300, facecolor='white', format='png')
     plt.close(fig)
 
-
-def mesh_positions_key(params, prefix=''):
-    """The key of the vertex positions of a mesh. It has been renamed in Mitsuba 3.10."""
-    key = prefix + 'positions'
-    return key if key in params else prefix + 'vertex_positions'
 
 def discretize(scene, sensor=0):
     """
@@ -301,7 +342,7 @@ def get_mesh_transform(filename, print_size, size=None):
             rot_mat = mi.ScalarTransform4f(1.)
 
         # Find the enclosing circle of the object in the XY plane
-        v = params[mesh_positions_key(params)].numpy().reshape((-1, 3))
+        v = params['positions'].numpy().reshape((-1, 3))
         mask = (axis_max.numpy() != np.ones(3))
         v_2d = v[:, mask]
         import miniball

@@ -3,7 +3,6 @@ import drjit as dr
 import mitsuba as mi
 
 from drtvam.config import diffusion_distance
-from drtvam.utils import mesh_positions_key
 
 
 def check_config(config, scene):
@@ -23,6 +22,7 @@ def check_config(config, scene):
     if known and vertices is not None and len(vertices) > 0:
         messages += _check_target(config['vial'], shapes, sensor, projector, vertices)
     if vertices is not None and len(vertices) > 0:
+        messages += _check_absorption(config, vertices)
         messages += _check_diffusion(config, shapes, sensor, vertices)
     messages += _check_sampling(config)
     messages += _check_depth(config, scene)
@@ -53,7 +53,7 @@ def _vertices(shape):
     if not shape.is_mesh():
         return None
     params = mi.traverse(shape)
-    return params[mesh_positions_key(params)].numpy().reshape(-1, 3).astype(np.float64)
+    return params['positions'].numpy().reshape(-1, 3).astype(np.float64)
 
 
 def _pixel_size(projector):
@@ -225,6 +225,17 @@ def _check_target(vial, shapes, sensor, projector, vertices):
     return messages
 
 
+def _check_absorption(config, vertices):
+    medium = config['vial'].get('medium', {})
+    radius = np.hypot(vertices[:, 0], vertices[:, 1]).max()
+    transmitted = np.exp(-radius * medium.get('extinction', 0.) * (1 - medium.get('albedo', 0.)))
+    # The quality is still good with 15%, but bad with 8%
+    if transmitted > 0.1:
+        return []
+    return [f"The resin absorbs too much light. Only {100 * transmitted:.2g}% of it gets from the outer part of the target to its center. "
+            "Check 'vial.medium.extinction' and its unit. If they are correct, use a smaller target or less photoinitiator."]
+
+
 def _check_diffusion(config, shapes, sensor, vertices):
     distance = diffusion_distance(config)
     if distance == 0:
@@ -285,6 +296,11 @@ def _check_depth(config, scene):
             f"projector. Use at least {required}, or remove the option to choose it automatically."]
 
 
+def default_spp_ref(config, spp):
+    # There are only a few pixels in the PSF analysis, so many rays are still fast
+    return max(10_000, 2 * spp) if 'psf_analysis' in config else 2 * spp
+
+
 def _check_sampling(config):
     messages = []
     regular = _is_regular(config)
@@ -295,6 +311,9 @@ def _check_sampling(config):
                             f"{'is' if len(ignored) == 1 else 'are'} ignored. Disable 'regular_sampling' to use more rays.")
 
     spp = 1 if regular else config.get('spp', 4)
+    if 'psf_analysis' in config and not regular:
+        # This is the only simulation
+        spp = config.get('spp_ref', default_spp_ref(config, spp))
     advice = "Consider 'regular_sampling' = false and an 'spp' of at least 10" if regular else "Consider at least 10"
     if not config.get('transmission_only', True) and spp < 10:
         messages.append(f"'transmission_only' = false with a low 'spp' = {spp}. {advice} to sample both the reflected and the "

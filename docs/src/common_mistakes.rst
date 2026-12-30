@@ -3,10 +3,47 @@
 Common mistakes
 ===============
 
-**The easiest solution: do not specify the** ``sensor``. Then Dr.TVAM chooses it automatically, and the first two mistakes cannot happen:
+Dr.TVAM simulates the light in a virtual copy of your printer, and searches the best patterns for it. The copy is described by the configuration file. If something in this file
+is wrong, the optimization usually still works, and the result can even look perfect. But the patterns are made for another printer, and the real print fails.
 
-- the voxels are cubes, and exactly as large as the pixels,
-- the sensor contains the whole target, and it is 10% larger.
+Most of these mistakes are simple: a radius is confused with a diameter, a length is in µm instead of mm, or the image of the projector is too small for the object. This page helps to
+find them, and explains the messages which Dr.TVAM prints.
+
+**Where should I start?**
+
+- I never used Dr.TVAM before: start with the :ref:`first print <hello_print>`, and come back later.
+- There is an error or a yellow warning: search it in the :ref:`table of all messages <mistake_messages>`.
+- There is no message, but the simulated dose is not good: read :ref:`the four checks <mistake_checks>`.
+- The simulation is good, but the print is not: go to :ref:`mistake_print`.
+
+.. _mistake_checks:
+
+Four checks
+-----------
+
+A setup consists of a projector, a vial with resin, the target (the object which you want to print), and the sensor. The sensor is not a real part of the printer. It is the box of voxels in
+which Dr.TVAM calculates the dose. This is the view from the top:
+
+.. image:: resources/drawings/check.svg
+  :width: 900
+
+1. **The projector is too narrow.** The outer parts of the target do not get light from all angles. See :ref:`mistake_projector`.
+2. **The sensor does not contain the whole target.** Everything outside of the dashed box is ignored. See :ref:`mistake_target`.
+3. **The target is not completely in the resin.** See :ref:`mistake_target`.
+4. **The voxels are not cubes, or do not fit to the pixels.** See :ref:`mistake_voxels`.
+
+You do not have to check this by hand. Dr.TVAM does it before each optimization, and prints a warning:
+
+.. code-block:: text
+
+    Warning: The target is larger than the sensor in z, so a part of it is ignored.
+
+A warning never stops the optimization. If you know what you do, you can ignore it. There is only an error if the optimization is not possible at all.
+
+The easiest way to avoid mistakes
+---------------------------------
+
+**Only write the values into the configuration which you really know or want to change.** All others have reasonable defaults, see :ref:`basic_usage`. A complete configuration can be as short as this:
 
 .. code-block:: json
 
@@ -20,45 +57,15 @@ Common mistakes
         "projector": {"pixel_size": 0.02}
     }
 
-More generally, only specify values which you want to change. All other options have reasonable defaults, see :ref:`basic_usage`.
+There is no ``sensor`` in this example. Then Dr.TVAM chooses it automatically: the voxels are cubes and as large as the pixels, and the box is 10% larger than the target. So the mistakes 2 and 4
+cannot happen.
 
-Some configurations run without any error, but the patterns do not work well in a real print. Dr.TVAM checks the configuration before
-the optimization, and prints a warning:
+.. _mistake_units:
 
-.. code-block:: text
+**Use the same unit for all lengths.** We always use mm. Then the extinction is per mm, for example 0.054 / mm. If you prefer another unit, change all values, including the extinction. For example, 0.054 / mm is
+0.000054 / µm.
 
-    Warning: The target is larger than the sensor in z, so a part of it is ignored.
-
-A warning never stops the optimization. If you know what you do, you can ignore it.
-
-.. list-table::
-    :widths: 22 40 38
-    :header-rows: 1
-
-    * - Topic
-      - What to check
-      - Automatic ``sensor``
-    * - :ref:`Pixels and voxels <mistake_voxels>`
-      - Voxels are cubes, and as large as a pixel (or 2, 3, ... times larger)
-      - Always correct
-    * - :ref:`Target <mistake_target>`
-      - It fits into the sensor and into the vial, and refraction allows light from all angles
-      - It always fits into the sensor. Check the vial.
-    * - :ref:`Projector <mistake_projector>`
-      - It is wide and high enough to illuminate the whole target
-      - Please check
-    * - :ref:`Number of rays <mistake_spp>`
-      - ``spp`` is at least 10 for lenses and for reflections
-      - Please check
-    * - :ref:`Vial <mistake_vial>`
-      - The vial is not ``index_matched``, and occlusions are not in the way
-      - Please check
-    * - :ref:`Oxygen diffusion <oxygen_sensor>`
-      - Only with ``inhibitor_diffusion``: there is enough resin around the target
-      - Always correct
-    * - :ref:`Memory <mistake_memory>`
-      - The optimization fits on the GPU
-      - Please check
+.. _mistake_messages:
 
 What does the message mean?
 ---------------------------
@@ -71,6 +78,12 @@ What does the message mean?
       - Solution
     * - ``The configuration is not complete. Please add ...``
       - :ref:`Add the missing values <mistake_incomplete>`
+    * - ``The configuration contains values which are not possible ...``
+      - Correct the values in the list. Often, two radii are swapped, or a value is 0.
+    * - ``The target does not contain the center of a single voxel ...``
+      - The target is much too small, or outside of the sensor. :ref:`Check the units <mistake_units>`
+    * - ``No pixel of the projector sees the target ...``
+      - The target is above, below or next to the image. :ref:`Check its position and the units <mistake_target>`
     * - ``The option ... does not exist and is ignored. Did you mean ...``
       - Correct the name of the option, see the :ref:`list of all options <basic_usage>`
     * - ``The voxels of the sensor are not cubes ...``
@@ -89,6 +102,8 @@ What does the message mean?
       - :ref:`Use a smaller target, or move it <mistake_target>`
     * - ``The target has a radius of ... Due to refraction, the light does not reach the outer part ...``
       - :ref:`Use a smaller target, or an index matching bath <mistake_target>`
+    * - ``The resin absorbs too much light. Only ... gets from the outer part of the target to its center ...``
+      - :ref:`Check the extinction and its unit <mistake_absorption>`
     * - ``The projector is not wide enough. The target is cut off ...`` or ``The projector is not high enough ...``
       - :ref:`Increase resx or resy, or remove the crop <mistake_projector>`
     * - ``The projector is of the type 'lens' with a low 'spp' ...``
@@ -162,6 +177,20 @@ Size and position of the target
 
 For example, a vial with ``r_ext`` = 8 mm and a resin with a refractive index of 1.5 has a limit of 8 mm / 1.5 = 5.3 mm. If you need more, use
 a vial in an index matching bath and set ``ior_surrounding``.
+
+.. _mistake_absorption:
+
+**Too much absorption:** if the extinction is too high, the light does not reach the center of the target, and the optimization cannot compensate this. The absorption in the resin around the target is
+less important, because it is the same for all angles. It only makes the print slower. So the relevant number is
+
+.. code-block:: text
+
+    transmission = exp(-absorption * radius of the target)
+
+In a test with a simple target, the simulated print was still perfect with a transmission of 14%, but bad with 8%. Dr.TVAM prints the warning below 10%. For a target with a radius of 5 mm, this is an
+absorption of 0.46 / mm. Better stay well below it, because a real print is less tolerant. If the resin does not scatter, the absorption is the
+``extinction``. Before you change the resin, check the unit: a spectrometer usually returns the absorbance per cm. Multiply it by ln(10) / 10 = 0.23 to get the
+extinction per mm, see :ref:`real_world_resin`.
 
 .. _mistake_projector:
 
@@ -239,3 +268,35 @@ memory`` error. If the :ref:`fast mode <fast_mode>` is not used, it is often eno
     "filter_radon": true
 
 With the fast mode, this is already the default. See :ref:`performance_memory` for the rule of thumb and for more options.
+
+.. _mistake_print:
+
+The simulation is good, but the print is not
+--------------------------------------------
+
+Then the configuration probably does not describe the real printer. Dr.TVAM cannot detect this, so please check:
+
+.. list-table::
+    :widths: 34 66
+    :header-rows: 1
+
+    * - What you see
+      - What to check
+    * - The print has the wrong size
+      - ``pixel_size`` is the size of a pixel at the vial, and not the one on the DMD chip. Project a square, and :ref:`measure it <projector_calibration>`.
+    * - The object is not recognizable, or mirrored
+      - The direction of the rotation (``projector.clockwise``), and the :ref:`orientation of the images <config_projector>`. Print something which is not symmetric. Also check that the vial makes exactly one
+        rotation while all patterns are shown once.
+    * - Only the center is sharp, or there are double walls
+      - The axis of rotation is not in the center of the image, or the vial wobbles. The refractive indices and radii of the vial are wrong.
+    * - The center is missing, or it is printed first
+      - The real resin absorbs more (or less) light than the ``extinction`` in the configuration. :ref:`Measure it <real_world_resin>` at the wavelength of the projector.
+    * - Small holes are closed, or everything becomes solid
+      - The exposure is too long. The threshold of the real resin is not known by the simulation. Print the same patterns with different times or intensities.
+    * - Small features are missing or blurred
+      - The light source is not perfectly collimated: use a ``lens`` or ``telecentric`` projector with the measured ``aperture_radius``. If the resin contains cells or particles, use :ref:`scattering <recipe_scattering>`.
+    * - The bottom is different from the top, or thin walls are missing
+      - The object sinks, or oxygen inhibits the resin. See :ref:`oxygen_inhibition`.
+
+The :ref:`real world example <real_world_examples>` shows how we measure these values for our printer. If you still do not find the reason, please
+`open an issue <https://github.com/rgl-epfl/drtvam/issues/new>`_ with your configuration, ``histogram.png`` and a photo of the print.

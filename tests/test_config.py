@@ -54,7 +54,7 @@ def test_minimal():
     original = copy.deepcopy(MINIMAL)
     config = complete_config(MINIMAL)
     assert MINIMAL == original
-    assert config['vial'] == MINIMAL['vial'] | {'type': 'cylindrical', 'ior': 1.5, 'medium': MEDIUM | {'albedo': 0.}}
+    assert config['vial'] == MINIMAL['vial'] | {'type': 'cylindrical', 'ior': 1.5, 'height': 40., 'medium': MEDIUM | {'albedo': 0.}}
     assert config['projector'] == PROJECTOR_DEFAULTS | {'pixel_size': 0.05, 'distance': 20.}
     assert config['sensor'] == {'type': 'dda', 'scalex': 1.8, 'scaley': 1.8, 'scalez': 0.5,
                                 'film': {'type': 'vfilm', 'resx': 36, 'resy': 36, 'resz': 10}}
@@ -175,7 +175,8 @@ VIALS = {
 def test_vials(kind):
     required, defaults, distance = VIALS[kind]
     config = complete_config(MINIMAL | {'vial': {'type': kind, 'medium': MEDIUM} | required})
-    assert config['vial'] == {'type': kind, 'medium': MEDIUM | {'albedo': 0.}} | required | defaults
+    height = {'cylindrical': {'height': 64.}, 'square': {'height': 100.}, 'custom': {}}.get(kind, {'height': 40.})
+    assert config['vial'] == {'type': kind, 'medium': MEDIUM | {'albedo': 0.}} | required | defaults | height
     if distance is not None:
         assert config['projector']['distance'] == pytest.approx(distance)
     scene = mi.load_dict(load_scene(config))
@@ -421,3 +422,52 @@ def test_memory():
     assert check_memory(200e6, 200**3) is not None
     assert check_memory(200e6, 200**3, {'type': 'linear_lbfgs', 'm': 1}) is None
     assert check_memory(200e6, 200**3, {'type': 'adam'}) is None
+
+
+@pytest.mark.parametrize("changes, messages", [
+    ({'target': {'size': 0}}, ["'target.size' = 0 has to be larger than 0"]),
+    ({'target': {'size': '2'}}, ["'target.size' = '2' has to be a number"]),
+    ({'vial': {'r_int': -1, 'medium': {'extinction': 0.}}}, ["'vial.r_int' = -1 has", "'vial.medium.extinction' = 0.0 has to be larger than 0"]),
+    ({'vial': {'medium': {'extinction': float('nan')}}}, ["'vial.medium.extinction' = nan"]),
+    ({'vial': {'medium': {'albedo': 1.}}}, ["'vial.medium.albedo' = 1.0 has to be at least 0 and smaller than 1"]),
+    ({'vial': {'r_int': 9}}, ["'vial.r_int' = 9 has to be smaller than 'vial.r_ext' = 8"]),
+    ({'vial': {'r_int': 8}}, ["has to be smaller"]),
+    ({'vial': {'type': 'square', 'w_int': 3, 'w_ext': 2, 'r_int': None, 'r_ext': None}}, ["'vial.w_int' = 3 has to be smaller than 'vial.w_ext' = 2"]),
+    ({'vial': {'type': 'double_cylindrical', 'r_int': None, 'r_ext': None, 'r_ext_outer': 8, 'r_int_outer': 7, 'r_ext_inner': 7.5, 'r_int_inner': 1,
+               'ior_inside_inner': 1.}}, ["'vial.r_ext_inner' = 7.5 has to be smaller than 'vial.r_int_outer' = 7"]),
+    ({'projector': {'pixel_size': -0.1}}, ["'projector.pixel_size' = -0.1"]),
+    ({'projector': {'resx': 0}}, ["'projector.resx' = 0 has to be an integer of at least 1"]),
+    ({'projector': {'n_patterns': 2.5}}, ["'projector.n_patterns' = 2.5 has to be an integer"]),
+    # The projector would be inside of the vial
+    ({'projector': {'distance': 7.9}}, ["'projector.distance' = 7.9 has to be larger than .* 8. "]),
+    ({'vial': {'type': 'square', 'w_int': 14, 'w_ext': 16, 'r_int': None, 'r_ext': None}, 'projector': {'distance': 11}}, ["11.31"]),
+    ({'n_steps': -1}, ["'n_steps' = -1 has to be an integer of at least 0"]),
+    ({'spp': 0}, ["'spp' = 0"]),
+    ({'sensor': {'scalex': 0., 'film': {'resy': 0}}}, ["'sensor.scalex'", "'sensor.film.resy'"]),
+])
+def test_impossible_values(changes, messages):
+    with pytest.raises(ValueError, match="(?s)not possible.*" + ".*".join(messages)) as error:
+        complete_config(merge(MINIMAL, changes))
+    assert str(error.value).count('\n') == len(messages)
+
+
+def test_height():
+    """The default is only larger for very large vials and targets, for example if the unit is micrometer"""
+    assert complete_config(MINIMAL)['vial']['height'] == 40
+    assert complete_config(merge(MINIMAL, {'vial': {'height': 3}}))['vial']['height'] == 3
+    assert complete_config(merge(MINIMAL, {'vial': {'r_int': 7000, 'r_ext': 8000}}))['vial']['height'] == 32000
+    assert complete_config(merge(MINIMAL, {'target': {'size': 200}}))['vial']['height'] >= 50
+
+
+@pytest.mark.parametrize("changes", [{'target': {'size': 0.05}}, {'target': {'box_center_x': 3}, 'sensor': {'scalex': 2, 'scaley': 2, 'scalez': 1}},
+                                     {'projector': {'pixel_size': 1.5}}])
+def test_target_without_voxels(changes, tmp_path):
+    with pytest.raises(ValueError, match="does not contain the center of a single voxel"):
+        optimize(merge(MINIMAL, changes | {'output': str(tmp_path)}))
+
+
+@pytest.mark.parametrize("options", [{}, {'fast_mode': False}])
+def test_target_without_light(options, tmp_path):
+    """The projector is 10 mm above the target"""
+    with pytest.raises(ValueError, match="No pixel of the projector sees the target"):
+        optimize(merge(MINIMAL, {'target': {'box_center_z': 10}, 'projector': SMALL, 'output': str(tmp_path)} | options))

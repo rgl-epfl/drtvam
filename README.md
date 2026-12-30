@@ -81,7 +81,7 @@ pip install git+https://github.com/rgl-epfl/drtvam
 - **[Collimated, telecentric and lens projectors](https://drtvam.readthedocs.io/en/latest/plugin_reference/projector.html)**, for lasers and LEDs
 - **[Surface-aware discretization](https://drtvam.readthedocs.io/en/latest/basic_usage.html)** for fine details with fewer voxels
 - **[Oxygen inhibition and diffusion](https://drtvam.readthedocs.io/en/latest/oxygen_inhibition.html)** during the print
-- **[Fast mode](https://drtvam.readthedocs.io/en/latest/performance_tips.html#fast-mode)**: more than 10x faster than Dr.TVAM 0.9 for collimated projectors without scattering, used automatically
+- **[Fast mode](https://drtvam.readthedocs.io/en/latest/performance_tips.html#fast-mode)**: more than 15x faster than Dr.TVAM 0.9 for collimated projectors without scattering, used automatically
 - **[Python API](https://drtvam.readthedocs.io/en/latest/tutorials.html)** to build your own TVAM setups, with Jupyter notebooks
 
 ## Speed
@@ -90,9 +90,9 @@ A benchy with 400 x 400 x 400 voxels, 400 patterns with 400 x 400 pixels, and 40
 
 | Software | Index matched vial | Glass vial with refraction | Full command |
 | --- | --- | --- | --- |
-| **Dr.TVAM 0.10** (fast mode) | **13 s** | **17 s** | **19 s / 24 s** |
+| **Dr.TVAM 0.10** (fast mode) | **9 s** | **11 s** | **13 s / 16 s** |
 | [SwissVAMyKnife.jl](https://github.com/EPFL-LAPD/SwissVAMyKnife.jl) 0.3 (Julia) | 13 s | 21 s | 28 s / 36 s |
-| Dr.TVAM 0.10, without fast mode | 64 s | 103 s | 71 s / 113 s |
+| Dr.TVAM 0.10, without fast mode | 38 s | 62 s | 44 s / 69 s |
 | Dr.TVAM 0.9 | 185 s | 174 s | |
 | [VAMToolbox](https://github.com/computed-axial-lithography/VAMToolbox) 3.0 (Python, with ASTRA on the GPU) | 194 s, without absorption | | |
 

@@ -20,6 +20,8 @@ SENSOR_MARGIN = 1.1
 PROJECTOR_DEFAULTS = {'type': 'collimated', 'motion': 'circular', 'n_patterns': 400, 'resx': 400, 'resy': 400}
 # Refractive index of glass
 IOR_GLASS = 1.5
+# The default height of the vials, if they are not very large
+_HEIGHT = {'index_matched': 40., 'cylindrical': 40., 'square': 100., 'double_cylindrical': 40.}
 
 _REQUIRED_VIAL = {
     'index_matched': {'r': "radius of the resin"},
@@ -90,10 +92,63 @@ def complete_config(config):
             config.setdefault('max_depth', 8)
             config.setdefault('rr_depth', config['max_depth'])
 
+    _check_values(config)
+    if vial['type'] in _HEIGHT:
+        # Only the ends of a very large target or vial are relevant, and they depend on the unit of the lengths
+        _, bbox, _ = target_transform(config['target'])
+        size = [2 * abs(bbox.min.z), 2 * abs(bbox.max.z), *(config.get(name, {}).get('scalez', 0.) for name in ('sensor', 'final_sensor'))]
+        vial.setdefault('height', float(max(_HEIGHT[vial['type']], 4 * _outer_radius(vial), 2 * max(size))))
+
     for name in ('sensor', 'final_sensor'):
         if name == 'sensor' or name in config:
             config[name] = _complete_sensor(name, config)
     return config
+
+
+def _check_values(config):
+    """Raise an error for values which are not possible, for example a negative radius. Otherwise, the messages would be hard to understand later."""
+    errors = []
+    vial, projector, target = config['vial'], config['projector'], config['target']
+    medium = vial.get('medium', {})
+
+    def check(section, values, keys, condition, text):
+        for key in keys:
+            value = values.get(key)
+            if value is None or isinstance(value, bool) or not isinstance(value, (int, float, np.integer, np.floating)):
+                if isinstance(value, (str, bool)):
+                    errors.append(f"'{section}.{key}'".replace("'.", "'") + f" = {value!r} has to be a number")
+            elif not condition(value):
+                errors.append(f"'{section}.{key}'".replace("'.", "'") + f" = {value} has to be {text}")
+
+    positive = (lambda x: 0 < x < np.inf, "larger than 0")
+    count = (lambda x: x >= 1 and x == int(x), "an integer of at least 1")
+    if target.get('scale_and_center', True):
+        check('target', target, ['size'], *positive)
+    check('vial', vial, [key for key in vial if key in ('r', 'height') or key.startswith(('r_int', 'r_ext', 'w_int', 'w_ext', 'ior'))], *positive)
+    check('vial.medium', medium, ['ior', 'extinction'], *positive)
+    check('vial.medium', medium, ['albedo'], lambda x: 0 <= x < 1, "at least 0 and smaller than 1, because the resin has to absorb light")
+    check('projector', projector, ['pixel_size', 'focus_distance', 'distance'], *positive)
+    check('projector', projector, ['aperture_radius'], lambda x: 0 <= x < np.inf, "at least 0")
+    check('projector', projector, ['fov'], lambda x: 0 < x < 180, "between 0 and 180 degrees")
+    check('projector', projector, ['n_patterns', 'resx', 'resy', 'cropx', 'cropy'], *count)
+    check('', config, ['n_steps'], lambda x: x >= 0 and x == int(x), "an integer of at least 0")
+    check('', config, ['spp', 'spp_ref', 'spp_grad', 'max_depth', 'max_depth_ref'], *count)
+    for name in ('sensor', 'final_sensor'):
+        sensor = config.get(name, {})
+        check(name, sensor, ['scalex', 'scaley', 'scalez'], *positive)
+        check(f'{name}.film', sensor.get('film', {}), ['resx', 'resy', 'resz'], *count)
+
+    order = {'cylindrical': ['r_int', 'r_ext'], 'square': ['w_int', 'w_ext'],
+             'double_cylindrical': ['r_int_inner', 'r_ext_inner', 'r_int_outer', 'r_ext_outer']}.get(vial['type'], [])
+    if not errors:
+        for a, b in zip(order[:-1], order[1:]):
+            if vial[a] >= vial[b]:
+                errors.append(f"'vial.{a}' = {vial[a]} has to be smaller than 'vial.{b}' = {vial[b]}")
+    if not errors and projector['motion'] == 'circular' and 'distance' in projector and projector['distance'] < _outer_radius(vial):
+        errors.append(f"'projector.distance' = {projector['distance']} has to be larger than the distance of the vial from the axis of rotation, "
+                      f"{_outer_radius(vial):.4g}. Otherwise, the projector is inside of the vial")
+    if errors:
+        raise ValueError("The configuration contains values which are not possible:\n" + "\n".join(f"  - {error}" for error in errors))
 
 
 def target_transform(target):
@@ -164,8 +219,8 @@ def _check_required(config, unknown=()):
 def _outer_radius(vial):
     """Largest distance of the outer surface to the axis of rotation"""
     if vial['type'] == 'custom':
-        box = mi.load_dict({'type': 'ply', 'filename': vial['filename_vial_outer']}).bbox()
-        return float(np.linalg.norm(np.maximum(np.abs(box.min), np.abs(box.max))[:2]))
+        vertices = mi.traverse(mi.load_dict({'type': 'ply', 'filename': vial['filename_vial_outer']}))['positions'].numpy().reshape(-1, 3)
+        return float(np.hypot(vertices[:, 0], vertices[:, 1]).max())
     if vial['type'] == 'square':
         return vial['w_ext'] / np.sqrt(2)
     key = {'index_matched': 'r', 'cylindrical': 'r_ext', 'double_cylindrical': 'r_ext_outer'}.get(vial['type'])

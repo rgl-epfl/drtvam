@@ -50,11 +50,11 @@ Dr.TVAM has the option to trace single pixels instead of doing an optimization. 
     * - ``x``, ``y``
       - Coordinates of the pixel
     * - ``index_pattern``
-      - Which pattern to use, i.e. which angle
+      - Which pattern to use, i.e. which angle. All three start at 0.
     * - ``intensity``
       - Intensity of the pixel
     * - ``spp_ref``
-      - Number of rays per pixel
+      - Number of rays per pixel, 10000 by default
 
 Only the pixels of this list are traced. The resulting intensity is written in ``final.exr`` and ``final.npy``.
 

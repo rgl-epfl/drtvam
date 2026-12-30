@@ -185,6 +185,8 @@ class CollimatedProjector(TVAMProjector):
 
     def get_ray(self, position_sample, aperture_sample):
         origin = self.sample_to_camera @ mi.Point3f(position_sample.x, position_sample.y, 0.)
+        # Start at the projector, and not at the near plane of the projection
+        origin.z = 0.
         direction = mi.Vector3f(0., 0., 1.)
         active_area = dr.prod(self.pixel_size) * len(self.active_data)
         return origin, direction, active_area
