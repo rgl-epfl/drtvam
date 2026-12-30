@@ -13,8 +13,8 @@
   <a href="https://rgl-ci.epfl.ch/viewType.html?buildTypeId=DrTVAM_LinuxAmd64gcc9&guest=1"><img src="https://rgl-ci.epfl.ch/app/rest/builds/buildType(id:DrTVAM_LinuxAmd64gcc9)/statusIcon.svg" alt="CI status"></a>
 </p>
 
-Dr.TVAM calculates the light patterns for [Tomographic Volumetric Additive Manufacturing (TVAM)](https://www.youtube.com/watch?v=w6weg4noMIY): 3D printing in a rotating vial, in under a minute.
-It simulates the physical light transport with the [Mitsuba renderer](https://www.mitsuba-renderer.org/) and optimizes the patterns on the GPU with differentiable rendering.
+Dr.TVAM calculates the light patterns for [Tomographic Volumetric Additive Manufacturing (TVAM)](https://www.youtube.com/watch?v=w6weg4noMIY) which can 3D print objects in seconds or faster.
+This package simulates the physical light transport with the [Mitsuba renderer](https://www.mitsuba-renderer.org/) and optimizes the patterns on the GPU with differentiable rendering.
 
 **To our knowledge, Dr.TVAM is currently the [fastest](#speed) and most [feature-rich](#what-it-can-do) framework for TVAM.**
 If you miss a feature, or if another implementation is faster, please [open an issue](https://github.com/rgl-epfl/drtvam/issues/new).
@@ -79,7 +79,7 @@ pip install git+https://github.com/rgl-epfl/drtvam
 - **[Any vial](https://drtvam.readthedocs.io/en/latest/plugin_reference/container.html)**: round, square, double cylindrical, or your own mesh, with refraction and reflections
 - **[Overprinting](https://drtvam.readthedocs.io/en/latest/plugin_reference/container.html#occlusions)** onto or around existing parts which absorb, refract, reflect or scatter the light
 - **[Collimated, telecentric and lens projectors](https://drtvam.readthedocs.io/en/latest/plugin_reference/projector.html)**, for lasers and LEDs
-- **[Surface-aware discretization](https://drtvam.readthedocs.io/en/latest/basic_usage.html)** for fine details with fewer voxels
+- **[Surface-aware discretization](https://drtvam.readthedocs.io/en/latest/basic_usage.html)** for fine details with fewer voxels (not recommended for beginners)
 - **[Oxygen inhibition and diffusion](https://drtvam.readthedocs.io/en/latest/oxygen_inhibition.html)** during the print
 - **[Fast mode](https://drtvam.readthedocs.io/en/latest/performance_tips.html#fast-mode)**: more than 15x faster than Dr.TVAM 0.9 for collimated projectors without scattering, used automatically
 - **[Python API](https://drtvam.readthedocs.io/en/latest/tutorials.html)** to build your own TVAM setups, with Jupyter notebooks
@@ -100,7 +100,7 @@ A benchy with 400 x 400 x 400 voxels, 400 patterns with 400 x 400 pixels, and 40
 One simulation of the dose (500 angles, 512 x 512 x 100 voxels) takes 73 ms, and 92 ms with the refraction of a glass vial. The backprojection of the other packages takes 63 to 70 ms.
 See the [benchmark](https://drtvam.readthedocs.io/en/latest/performance_tips.html#comparison-with-other-software) for all numbers.
 
-So we expect that most other implementations in Python or MATLAB are significantly slower, often 10x, and even 100x if they run on the CPU.
+So we expect that most other implementations in Python or MATLAB are significantly slower, often >10x, and even >100x if they run on the CPU.
 
 See the [performance tips](https://drtvam.readthedocs.io/en/latest/performance_tips.html) for your setup.
 
